@@ -1,0 +1,1438 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dynon SkyView HDX - PFD / EFIS</title>
+    <style>
+        :root {
+            --bg-app: #070a0f;
+            --bezel-top: #1f252f;
+            --bezel-bot: #0c1016;
+            --panel-bg: rgba(13, 18, 26, 0.94);
+            --border-subtle: rgba(148, 163, 184, 0.25);
+            --accent-cyan: #22d3ee;
+            --accent-magenta: #e879f9;
+            --accent-green: #22c55e;
+            --accent-yellow: #facc15;
+            --accent-red: #ef4444;
+            --text-main: #f1f5f9;
+            --text-muted: #94a3b8;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: radial-gradient(circle at top, #131b26 0%, var(--bg-app) 65%);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 10px;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        .mono {
+            font-family: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Châssis / Bezel Dynon SkyView HDX */
+        .hdx-shell {
+            position: relative;
+            width: 100%;
+            max-width: 1180px;
+            background: linear-gradient(160deg, var(--bezel-top), var(--bezel-bot));
+            border-radius: 18px;
+            padding: 10px 10px 12px 10px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow:
+                0 28px 65px rgba(0, 0, 0, 0.85),
+                inset 0 1px 1px rgba(255, 255, 255, 0.14);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .bezel-brand {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 8px;
+            font-size: 11px;
+            letter-spacing: 0.12em;
+            color: #94a3b8;
+        }
+        .bezel-brand strong {
+            color: #e2e8f0;
+            font-weight: 700;
+        }
+        .bezel-brand .tag-hdx {
+            color: var(--accent-cyan);
+            font-weight: 700;
+        }
+        .status-dot {
+            display: inline-block;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--accent-green);
+            box-shadow: 0 0 8px var(--accent-green);
+            margin-right: 6px;
+        }
+
+        /* Écran PFD Canvas */
+        .screen-wrap {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9.4;
+            min-height: 380px;
+            background: #000;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 2px solid #05070a;
+            box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9);
+        }
+
+        canvas#pfdCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* Message d'erreur éventuel (jamais d'alert) */
+        .error-banner {
+            display: none;
+            position: absolute;
+            top: 36px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(127, 29, 29, 0.92);
+            border: 1px solid #ef4444;
+            color: #fecaca;
+            padding: 6px 14px;
+            border-radius: 6px;
+            font-size: 12px;
+            z-index: 50;
+        }
+
+        /* Panneau de contrôle repliable en bas à droite */
+        .controls-dock {
+            position: fixed;
+            bottom: 16px;
+            right: 16px;
+            width: 310px;
+            max-width: calc(100vw - 32px);
+            background: var(--panel-bg);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(10px);
+            overflow: hidden;
+            z-index: 40;
+            transition: all 0.2s ease;
+        }
+
+        .controls-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 9px 12px;
+            background: rgba(30, 41, 59, 0.75);
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .controls-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #e2e8f0;
+        }
+
+        .controls-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn {
+            cursor: pointer;
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            background: rgba(15, 23, 42, 0.92);
+            color: #e2e8f0;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 5px 10px;
+            border-radius: 6px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            transition: all 0.15s ease;
+        }
+        .btn:hover {
+            background: rgba(51, 65, 85, 0.95);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+        .btn:active {
+            transform: scale(0.96);
+        }
+
+        .btn-demo {
+            border-color: rgba(34, 211, 238, 0.5);
+            color: var(--accent-cyan);
+            background: rgba(6, 78, 99, 0.3);
+            width: 100%;
+            justify-content: center;
+            padding: 7px 10px;
+        }
+        .btn-demo.active {
+            border-color: var(--accent-green);
+            color: #4ade80;
+            background: rgba(20, 83, 45, 0.45);
+            box-shadow: 0 0 12px rgba(34, 197, 94, 0.28);
+        }
+        .demo-led {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #64748b;
+        }
+        .btn-demo.active .demo-led {
+            background: #4ade80;
+            box-shadow: 0 0 8px #4ade80;
+        }
+
+        .controls-body {
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .controls-dock.collapsed .controls-body {
+            display: none;
+        }
+        .controls-dock.collapsed .controls-header {
+            border-bottom: none;
+        }
+
+        .ctrl-item {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .ctrl-label-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 11px;
+        }
+        .ctrl-name {
+            color: var(--text-muted);
+            font-weight: 600;
+            letter-spacing: 0.04em;
+        }
+        .ctrl-val {
+            font-weight: 700;
+            color: var(--accent-cyan);
+        }
+        .ctrl-val.ok { color: var(--accent-green); }
+
+        .btn-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 6px;
+            margin-top: 2px;
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 999px;
+            background: #1e293b;
+            border: 1px solid #334155;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 4px;
+            background: #38bdf8;
+            border: 2px solid #e0f2fe;
+            margin-top: -5px;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+        }
+        input[type=range]::-moz-range-track {
+            height: 6px;
+            border-radius: 999px;
+            background: #1e293b;
+            border: 1px solid #334155;
+        }
+        input[type=range]::-moz-range-thumb {
+            width: 15px;
+            height: 15px;
+            border-radius: 4px;
+            background: #38bdf8;
+            border: 2px solid #e0f2fe;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+        }
+
+        @media (max-width: 600px) {
+            .screen-wrap {
+                aspect-ratio: 4 / 3.4;
+            }
+            .controls-dock {
+                position: static;
+                width: 100%;
+                max-width: 100%;
+                margin-top: 8px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="hdx-shell">
+        <div class="bezel-brand mono">
+            <div><span class="status-dot"></span><strong>DYNON</strong> AVIONICS &middot; <span class="tag-hdx">SKYVIEW HDX</span></div>
+            <div id="bezel-clock">14:05 UTC</div>
+        </div>
+
+        <div class="screen-wrap">
+            <canvas id="pfdCanvas"></canvas>
+            <div id="errorBanner" class="error-banner mono"></div>
+        </div>
+    </div>
+
+    <!-- Panneau de contrôle repliable en bas à droite -->
+    <div class="controls-dock" id="controlsDock">
+        <div class="controls-header">
+            <span class="controls-title">Commandes de vol</span>
+            <div class="controls-actions">
+                <button type="button" class="btn" id="btnToggleDrawer">Réduire</button>
+            </div>
+        </div>
+        <div class="controls-body">
+            <div class="ctrl-item">
+                <div class="ctrl-label-row mono">
+                    <span class="ctrl-name">ROULIS (ROLL)</span>
+                    <span class="ctrl-val ok" id="val-roll">0.0°</span>
+                </div>
+                <input type="range" id="ctrl-roll" min="-60" max="60" step="0.5" value="0">
+            </div>
+
+            <div class="ctrl-item">
+                <div class="ctrl-label-row mono">
+                    <span class="ctrl-name">TANGAGE (PITCH)</span>
+                    <span class="ctrl-val ok" id="val-pitch">0.0°</span>
+                </div>
+                <input type="range" id="ctrl-pitch" min="-30" max="30" step="0.5" value="0">
+            </div>
+
+            <div class="ctrl-item">
+                <div class="ctrl-label-row mono">
+                    <span class="ctrl-name">VITESSE (IAS)</span>
+                    <span class="ctrl-val" id="val-ias">118 KT</span>
+                </div>
+                <input type="range" id="ctrl-ias" min="40" max="210" step="1" value="118">
+            </div>
+
+            <div class="ctrl-item">
+                <div class="ctrl-label-row mono">
+                    <span class="ctrl-name">ALTITUDE (ALT)</span>
+                    <span class="ctrl-val" id="val-alt">4500 FT</span>
+                </div>
+                <input type="range" id="ctrl-alt" min="0" max="18000" step="10" value="4500">
+            </div>
+
+            <div class="ctrl-item">
+                <div class="ctrl-label-row mono">
+                    <span class="ctrl-name">CAP (HDG)</span>
+                    <span class="ctrl-val" id="val-hdg">275°</span>
+                </div>
+                <input type="range" id="ctrl-hdg" min="0" max="359" step="1" value="275">
+            </div>
+
+            <div class="btn-row">
+                <button type="button" class="btn btn-demo" id="btnDemo">
+                    <span class="demo-led"></span>
+                    Vol auto (Démo)
+                </button>
+                <button type="button" class="btn" id="btnCenter" title="Remettre les ailes à plat">
+                    Palier
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            "use strict";
+
+            // Références DOM
+            const canvas = document.getElementById('pfdCanvas');
+            const ctx = canvas.getContext('2d');
+            const errorBanner = document.getElementById('errorBanner');
+            const bezelClock = document.getElementById('bezel-clock');
+            const controlsDock = document.getElementById('controlsDock');
+            const btnToggleDrawer = document.getElementById('btnToggleDrawer');
+            const btnDemo = document.getElementById('btnDemo');
+            const btnCenter = document.getElementById('btnCenter');
+
+            const inputs = {
+                roll: document.getElementById('ctrl-roll'),
+                pitch: document.getElementById('ctrl-pitch'),
+                ias: document.getElementById('ctrl-ias'),
+                alt: document.getElementById('ctrl-alt'),
+                hdg: document.getElementById('ctrl-hdg')
+            };
+
+            const labels = {
+                roll: document.getElementById('val-roll'),
+                pitch: document.getElementById('val-pitch'),
+                ias: document.getElementById('val-ias'),
+                alt: document.getElementById('val-alt'),
+                hdg: document.getElementById('val-hdg')
+            };
+
+            // État cible et état lissé
+            const target = {
+                pitch: 0,
+                roll: 0,
+                ias: 118,
+                alt: 4500,
+                vsi: 0,
+                hdg: 275,
+                aoa: 28,
+                slip: 0,
+                altBug: 4500,
+                hdgBug: 275,
+                windDir: 230,
+                windSpd: 14
+            };
+
+            const state = {
+                pitch: 0,
+                roll: 0,
+                ias: 118,
+                alt: 4500,
+                vsi: 0,
+                hdg: 275,
+                aoa: 28,
+                slip: 0,
+                turnRate: 0,
+                windDir: 230,
+                windSpd: 14
+            };
+
+            let width = 800;
+            let height = 470;
+            let demoMode = false;
+            let demoTime = 0;
+            let terrainScroll = 0;
+            let activeSlider = null;
+
+            // Utilitaires d'angle (modulo 360 sans saut)
+            function normAngle(deg) {
+                return ((deg % 360) + 360) % 360;
+            }
+
+            function lerpAngle(current, targetDeg, factor) {
+                const diff = ((targetDeg - current + 540) % 360) - 180;
+                return normAngle(current + diff * factor);
+            }
+
+            // Redimensionnement sûr du Canvas (gestion DPR / Retina)
+            function resize() {
+                if (!canvas || !canvas.parentElement) return;
+                const rect = canvas.parentElement.getBoundingClientRect();
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                width = Math.max(320, Math.round(rect.width));
+                height = Math.max(240, Math.round(rect.height));
+                canvas.width = Math.round(width * dpr);
+                canvas.height = Math.round(height * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+
+            window.addEventListener('resize', resize);
+
+            // Synchronisation des affichages numériques et curseurs
+            function syncUI(skipHdgInput) {
+                if (activeSlider !== 'roll') inputs.roll.value = target.roll;
+                if (activeSlider !== 'pitch') inputs.pitch.value = target.pitch;
+                if (activeSlider !== 'ias') inputs.ias.value = target.ias;
+                if (activeSlider !== 'alt') inputs.alt.value = Math.round(target.alt);
+                if (!skipHdgInput && activeSlider !== 'hdg') {
+                    inputs.hdg.value = Math.round(normAngle(target.hdg));
+                }
+
+                labels.roll.textContent = `${target.roll >= 0 ? '+' : ''}${target.roll.toFixed(1)}°`;
+                labels.pitch.textContent = `${target.pitch >= 0 ? '+' : ''}${target.pitch.toFixed(1)}°`;
+                labels.ias.textContent = `${Math.round(target.ias)} KT`;
+                labels.alt.textContent = `${Math.round(target.alt)} FT`;
+                labels.hdg.textContent = `${String(Math.round(normAngle(target.hdg))).padStart(3, '0')}°`;
+            }
+
+            function stopDemoIfActive() {
+                if (demoMode) {
+                    demoMode = false;
+                    btnDemo.classList.remove('active');
+                }
+            }
+
+            // Gestionnaires des curseurs
+            Object.keys(inputs).forEach((key) => {
+                const el = inputs[key];
+                el.addEventListener('pointerdown', () => { activeSlider = key; });
+                el.addEventListener('pointerup', () => { activeSlider = null; });
+                el.addEventListener('blur', () => { activeSlider = null; });
+                el.addEventListener('input', (e) => {
+                    stopDemoIfActive();
+                    const v = parseFloat(e.target.value);
+                    if (!Number.isFinite(v)) return;
+                    target[key] = key === 'hdg' ? normAngle(v) : v;
+                    if (key === 'hdg') target.hdgBug = target.hdg;
+                    if (key === 'alt') target.altBug = Math.round(target.alt / 100) * 100;
+                    syncUI(true);
+                });
+            });
+
+            btnDemo.addEventListener('click', () => {
+                demoMode = !demoMode;
+                btnDemo.classList.toggle('active', demoMode);
+            });
+
+            btnCenter.addEventListener('click', () => {
+                stopDemoIfActive();
+                target.roll = 0;
+                target.pitch = 0;
+                syncUI(false);
+            });
+
+            btnToggleDrawer.addEventListener('click', () => {
+                const isCollapsed = controlsDock.classList.toggle('collapsed');
+                btnToggleDrawer.textContent = isCollapsed ? 'Commandes' : 'Réduire';
+            });
+
+            // Données du panorama 360° (14 montagnes + nuages)
+            const peaks360 = [
+                { az: 5,   w: 22, h: 52, snow: true },
+                { az: 26,  w: 18, h: 34, snow: false },
+                { az: 49,  w: 28, h: 68, snow: true },
+                { az: 76,  w: 20, h: 38, snow: false },
+                { az: 102, w: 30, h: 58, snow: true },
+                { az: 131, w: 22, h: 42, snow: false },
+                { az: 158, w: 26, h: 74, snow: true },
+                { az: 188, w: 24, h: 40, snow: false },
+                { az: 214, w: 32, h: 64, snow: true },
+                { az: 244, w: 19, h: 36, snow: false },
+                { az: 268, w: 27, h: 72, snow: true },
+                { az: 294, w: 24, h: 46, snow: false },
+                { az: 318, w: 29, h: 60, snow: true },
+                { az: 344, w: 21, h: 32, snow: false }
+            ];
+            // Données du panorama 360° (nuages et reliefs au sol)
+            const clouds360 = [
+                { az: 12,  alt: 7.5,  w: 95,  h: 18, a: 0.34 },
+                { az: 48,  alt: 11,   w: 130, h: 22, a: 0.28 },
+                { az: 85,  alt: 5.5,  w: 80,  h: 14, a: 0.32 },
+                { az: 124, alt: 9.5,  w: 120, h: 20, a: 0.30 },
+                { az: 162, alt: 6.5,  w: 105, h: 16, a: 0.26 },
+                { az: 204, alt: 12,   w: 145, h: 24, a: 0.32 },
+                { az: 242, alt: 6,    w: 90,  h: 15, a: 0.35 },
+                { az: 278, alt: 9,    w: 135, h: 21, a: 0.33 },
+                { az: 315, alt: 5,    w: 110, h: 16, a: 0.29 },
+                { az: 346, alt: 10.5, w: 100, h: 18, a: 0.31 }
+            ];
+
+            const groundPatches = [
+                { az: 35,  w: 38, col: 'rgba(65, 92, 42, 0.45)',  y0: 26, y1: 160 },
+                { az: 110, w: 46, col: 'rgba(110, 96, 52, 0.38)', y0: 40, y1: 210 },
+                { az: 195, w: 50, col: 'rgba(54, 78, 38, 0.44)',  y0: 22, y1: 145 },
+                { az: 285, w: 42, col: 'rgba(104, 88, 48, 0.40)', y0: 36, y1: 195 }
+            ];
+
+            /**
+             * Rendu Synthetic Vision 3D avec panorama 360° indexé sur state.hdg
+             */
+            function drawSyntheticVision(cx, cy, pxPerDeg) {
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate((-state.roll * Math.PI) / 180);
+
+                const pitchY = state.pitch * pxPerDeg;
+                const diag = Math.hypot(width, height) * 1.35;
+                const pxPerHdgDeg = width / 92;
+
+                // 1. Ciel dégradé bleu Dynon
+                const skyGrad = ctx.createLinearGradient(0, -diag, 0, pitchY);
+                skyGrad.addColorStop(0.0, '#04327a');
+                skyGrad.addColorStop(0.58, '#146bc4');
+                skyGrad.addColorStop(1.0, '#72c2fa');
+                ctx.fillStyle = skyGrad;
+                ctx.fillRect(-diag, -diag + pitchY, diag * 2, diag);
+
+                // 2. Nuages lointains 360°
+                const sc = width / 1000;
+                for (let i = 0; i < clouds360.length; i++) {
+                    const c = clouds360[i];
+                    const dAz = ((c.az - state.hdg + 540) % 360) - 180;
+                    if (Math.abs(dAz) > 95) continue;
+                    const x = dAz * pxPerHdgDeg;
+                    const y = pitchY - c.alt * pxPerDeg;
+                    const cw = c.w * sc;
+                    const ch = c.h * sc;
+                    ctx.fillStyle = `rgba(241, 248, 255, ${c.a})`;
+                    ctx.beginPath();
+                    ctx.ellipse(x, y, cw * 0.5, ch * 0.45, 0, 0, Math.PI * 2);
+                    ctx.ellipse(x - cw * 0.28, y + ch * 0.14, cw * 0.34, ch * 0.36, 0, 0, Math.PI * 2);
+                    ctx.ellipse(x + cw * 0.30, y + ch * 0.12, cw * 0.32, ch * 0.34, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // 3. Sol dégradé
+                const gndGrad = ctx.createLinearGradient(0, pitchY, 0, pitchY + diag * 0.65);
+                gndGrad.addColorStop(0.0, '#726e3f');
+                gndGrad.addColorStop(0.16, '#5c6633');
+                gndGrad.addColorStop(0.55, '#3b4b26');
+                gndGrad.addColorStop(1.0, '#1c2413');
+                ctx.fillStyle = gndGrad;
+                ctx.fillRect(-diag, pitchY, diag * 2, diag);
+
+                // 4. Sol Synthetic Vision : reliefs, rivière sinueuse & grille 3D ancrés au cap
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(-diag, pitchY, diag * 2, diag);
+                ctx.clip();
+
+                const horizonDist = Math.max(480, height * 1.15);
+
+                // Bandes de relief colorées
+                for (let i = 0; i < groundPatches.length; i++) {
+                    const gp = groundPatches[i];
+                    const dAz = ((gp.az - state.hdg + 540) % 360) - 180;
+                    if (Math.abs(dAz) > 100) continue;
+                    const gx = dAz * pxPerHdgDeg;
+                    const gwTop = gp.w * pxPerHdgDeg * 0.45;
+                    const gwBot = gp.w * pxPerHdgDeg * 1.4;
+                    ctx.fillStyle = gp.col;
+                    ctx.beginPath();
+                    ctx.moveTo(gx - gwTop, pitchY + gp.y0);
+                    ctx.lineTo(gx + gwTop, pitchY + gp.y0);
+                    ctx.lineTo(gx + gwBot, pitchY + gp.y1);
+                    ctx.lineTo(gx - gwBot, pitchY + gp.y1);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                // Rivière sinueuse ancrée au cap (258° et 82°)
+                const rivers = [258, 82];
+                for (let i = 0; i < rivers.length; i++) {
+                    const dAz = ((rivers[i] - state.hdg + 540) % 360) - 180;
+                    if (Math.abs(dAz) > 95) continue;
+                    const rxTop = dAz * pxPerHdgDeg;
+                    const rxBot = dAz * pxPerHdgDeg * 2.2;
+                    ctx.strokeStyle = 'rgba(56, 152, 218, 0.58)';
+                    ctx.lineWidth = 10;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(rxTop, pitchY + 10);
+                    ctx.bezierCurveTo(
+                        rxTop + 45, pitchY + 120,
+                        rxBot - 65, pitchY + 260,
+                        rxBot + 30, pitchY + horizonDist
+                    );
+                    ctx.stroke();
+                }
+
+                // Lignes horizontales de profondeur défilantes
+                const numRows = 12;
+                const phase = terrainScroll % 1;
+                for (let r = 0; r < numRows; r++) {
+                    const z = (r + phase) / numRows;
+                    const yOff = Math.pow(z, 2.1) * horizonDist;
+                    ctx.strokeStyle = `rgba(220, 238, 170, ${0.09 + z * 0.24})`;
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(-diag, pitchY + yOff);
+                    ctx.lineTo(diag, pitchY + yOff);
+                    ctx.stroke();
+                }
+
+                // Lignes longitudinales fuyant vers l'horizon (rotation avec state.hdg)
+                const degStep = 10;
+                const baseAz = Math.floor(state.hdg / degStep) * degStep;
+                for (let az = baseAz - 90; az <= baseAz + 90; az += degStep) {
+                    const dAz = az - state.hdg;
+                    const topX = dAz * pxPerHdgDeg;
+                    const botX = dAz * pxPerHdgDeg * 3.1;
+                    const isMajor = normAngle(az) % 30 === 0;
+                    ctx.strokeStyle = isMajor ? 'rgba(235, 248, 195, 0.36)' : 'rgba(215, 232, 165, 0.18)';
+                    ctx.lineWidth = isMajor ? 1.4 : 1;
+                    ctx.beginPath();
+                    ctx.moveTo(topX, pitchY);
+                    ctx.lineTo(botX, pitchY + horizonDist);
+                    ctx.stroke();
+                }
+
+                ctx.restore();
+
+                // 5. Ligne d'horizon blanche nette
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-diag, pitchY);
+                ctx.lineTo(diag, pitchY);
+                ctx.stroke();
+
+                // 6. Repères cardinaux N / E / S / O et caps tous les 30° sur la ligne d'horizon
+                const cardHorizon = { 0: 'N', 90: 'E', 180: 'S', 270: 'O' };
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                for (let az = 0; az < 360; az += 15) {
+                    const dAz = ((az - state.hdg + 540) % 360) - 180;
+                    if (Math.abs(dAz) > 80) continue;
+                    const hx = dAz * pxPerHdgDeg;
+                    const isCard = cardHorizon[az] !== undefined;
+                    const is30 = az % 30 === 0;
+
+                    ctx.strokeStyle = isCard ? 'rgba(255, 255, 255, 0.90)' : 'rgba(255, 255, 255, 0.45)';
+                    ctx.lineWidth = isCard ? 2 : 1;
+                    ctx.beginPath();
+                    ctx.moveTo(hx, pitchY);
+                    ctx.lineTo(hx, pitchY - (isCard ? 10 : is30 ? 7 : 4));
+                    ctx.stroke();
+
+                    if (isCard) {
+                        ctx.font = '700 13px "Roboto Mono", monospace';
+                        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+                        ctx.fillText(cardHorizon[az], hx + 1, pitchY - 11);
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                        ctx.fillText(cardHorizon[az], hx, pitchY - 12);
+                    } else if (is30) {
+                        ctx.font = '600 10px "Roboto Mono", monospace';
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+                        ctx.fillText(String(az).padStart(3, '0'), hx, pitchY - 10);
+                    }
+                }
+
+                // 7. Échelle de tangage (Pitch Ladder)
+                const pitchMarks = [-30, -25, -20, -15, -10, -5, 5, 10, 15, 20, 25, 30];
+                ctx.font = '700 11px "Roboto Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                for (let i = 0; i < pitchMarks.length; i++) {
+                    const deg = pitchMarks[i];
+                    const y = pitchY - deg * pxPerDeg;
+                    if (Math.abs(y) > height * 0.36) continue;
+
+                    const isMajor = deg % 10 === 0;
+                    const half = isMajor ? Math.min(82, width * 0.085) : Math.min(44, width * 0.045);
+
+                    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+                    ctx.lineWidth = isMajor ? 2 : 1.5;
+                    ctx.beginPath();
+                    if (deg > 0) {
+                        ctx.moveTo(-half, y);
+                        ctx.lineTo(half, y);
+                        if (isMajor) {
+                            ctx.moveTo(-half, y); ctx.lineTo(-half, y + 6);
+                            ctx.moveTo(half, y); ctx.lineTo(half, y + 6);
+                        }
+                    } else {
+                        const gap = 14;
+                        ctx.moveTo(-half, y); ctx.lineTo(-gap, y);
+                        ctx.moveTo(gap, y); ctx.lineTo(half, y);
+                        if (isMajor) {
+                            ctx.moveTo(-half, y); ctx.lineTo(-half, y - 6);
+                            ctx.moveTo(half, y); ctx.lineTo(half, y - 6);
+                        }
+                    }
+                    ctx.stroke();
+
+                    if (isMajor || Math.abs(deg) === 5 || Math.abs(deg) === 15) {
+                        const txt = Math.abs(deg).toString();
+                        ctx.fillStyle = '#000000';
+                        ctx.fillText(txt, -half - 15, y + 1);
+                        ctx.fillText(txt, half + 17, y + 1);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillText(txt, -half - 16, y);
+                        ctx.fillText(txt, half + 16, y);
+                    }
+                }
+
+                ctx.restore();
+            }
+
+            /**
+             * Arc d'inclinaison (Roll Arc) et indicateur de bille
+             */
+            function drawRollArcAndSlip(cx, cy, radius) {
+                ctx.save();
+                ctx.translate(cx, cy);
+
+                const arcR = radius * 0.92;
+                const ticks = [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60];
+
+                ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.arc(0, 0, arcR, ((-90 - 60) * Math.PI) / 180, ((-90 + 60) * Math.PI) / 180);
+                ctx.stroke();
+
+                for (let i = 0; i < ticks.length; i++) {
+                    const a = ticks[i];
+                    ctx.save();
+                    ctx.rotate((a * Math.PI) / 180);
+                    if (a === 0) {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.beginPath();
+                        ctx.moveTo(0, -arcR);
+                        ctx.lineTo(-7, -arcR - 11);
+                        ctx.lineTo(7, -arcR - 11);
+                        ctx.closePath();
+                        ctx.fill();
+                    } else {
+                        const len = (Math.abs(a) === 30 || Math.abs(a) === 60) ? 12 : 7;
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = (Math.abs(a) === 30 || Math.abs(a) === 60) ? 2.2 : 1.5;
+                        ctx.beginPath();
+                        ctx.moveTo(0, -arcR);
+                        ctx.lineTo(0, -arcR - len);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+
+                ctx.save();
+                ctx.rotate((-state.roll * Math.PI) / 180);
+
+                ctx.fillStyle = '#facc15';
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(0, -arcR + 1);
+                ctx.lineTo(-8, -arcR + 12);
+                ctx.lineTo(8, -arcR + 12);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                const slipOffset = state.slip * 18;
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.moveTo(-7 + slipOffset, -arcR + 15);
+                ctx.lineTo(7 + slipOffset, -arcR + 15);
+                ctx.lineTo(10 + slipOffset, -arcR + 21);
+                ctx.lineTo(-10 + slipOffset, -arcR + 21);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.restore();
+                ctx.restore();
+            }
+
+            /**
+             * Maquette avion fixe Dynon + Vecteur Trajectoire (FPV magenta "bird")
+             */
+            function drawAircraftAndFPV(cx, cy, pxPerDeg) {
+                const fpaDeg = (Math.atan2(state.vsi / 60, Math.max(state.ias * 1.6878, 30)) * 180) / Math.PI;
+                const fpvX = cx + state.slip * 28;
+                const fpvY = cy + (state.pitch - fpaDeg) * pxPerDeg;
+
+                ctx.save();
+                ctx.translate(fpvX, fpvY);
+                ctx.strokeStyle = '#e879f9';
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.arc(0, 0, 7, 0, Math.PI * 2);
+                ctx.moveTo(-7, 0); ctx.lineTo(-18, 0);
+                ctx.moveTo(7, 0); ctx.lineTo(18, 0);
+                ctx.moveTo(0, -7); ctx.lineTo(0, -14);
+                ctx.stroke();
+                ctx.restore();
+
+                ctx.save();
+                ctx.translate(cx, cy);
+                const wingW = Math.min(64, width * 0.068);
+                const gap = 22;
+
+                ctx.fillStyle = '#facc15';
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 1.8;
+
+                // Aile gauche
+                ctx.beginPath();
+                ctx.moveTo(-gap, 0);
+                ctx.lineTo(-gap - wingW, 0);
+                ctx.lineTo(-gap - wingW, 6);
+                ctx.lineTo(-gap - 7, 6);
+                ctx.lineTo(-gap - 7, 13);
+                ctx.lineTo(-gap, 13);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Aile droite
+                ctx.beginPath();
+                ctx.moveTo(gap, 0);
+                ctx.lineTo(gap + wingW, 0);
+                ctx.lineTo(gap + wingW, 6);
+                ctx.lineTo(gap + 7, 6);
+                ctx.lineTo(gap + 7, 13);
+                ctx.lineTo(gap, 13);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Point central
+                ctx.beginPath();
+                ctx.rect(-4.5, -4.5, 9, 9);
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            /**
+             * Mini-jauge AoA (Angle d'incidence) Dynon
+             */
+            function drawAoAGauge(x, y, h) {
+                const w = 18;
+                ctx.save();
+                ctx.fillStyle = 'rgba(10, 15, 24, 0.72)';
+                ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+                ctx.lineWidth = 1;
+                ctx.fillRect(x, y, w, h);
+                ctx.strokeRect(x, y, w, h);
+
+                const segments = 12;
+                const segH = (h - 14) / segments;
+                const activeCount = Math.round((state.aoa / 100) * segments);
+
+                for (let i = 0; i < segments; i++) {
+                    const isLit = i < activeCount;
+                    const sy = y + h - 8 - (i + 1) * segH;
+                    let color = '#22c55e';
+                    if (i >= 9) color = '#ef4444';
+                    else if (i >= 6) color = '#facc15';
+
+                    ctx.fillStyle = isLit ? color : 'rgba(100,116,139,0.22)';
+                    ctx.fillRect(x + 3, sy + 1, w - 6, segH - 2);
+                }
+
+                ctx.fillStyle = '#e2e8f0';
+                ctx.font = '700 9px "Roboto Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('AoA', x + w / 2, y - 6);
+                ctx.restore();
+            }
+
+            /**
+             * Bandeau de vitesse (IAS en kt)
+             */
+            function drawAirspeedTape(x, y, w, h) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(x, y, w, h);
+                ctx.clip();
+
+                ctx.fillStyle = 'rgba(10, 15, 25, 0.72)';
+                ctx.fillRect(x, y, w, h);
+                ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+                ctx.lineWidth = 1.2;
+                ctx.strokeRect(x, y, w, h);
+
+                const cy = y + h / 2;
+                const pxPerKt = h / 75;
+
+                const drawArc = (minK, maxK, col, offsetX, barW) => {
+                    const yTop = cy + (state.ias - maxK) * pxPerKt;
+                    const yBot = cy + (state.ias - minK) * pxPerKt;
+                    ctx.fillStyle = col;
+                    ctx.fillRect(x + w - offsetX, yTop, barW, Math.max(0, yBot - yTop));
+                };
+                drawArc(45, 95, 'rgba(255,255,255,0.85)', 10, 4);
+                drawArc(52, 145, 'rgba(34,197,94,0.9)', 6, 6);
+                drawArc(145, 180, 'rgba(250,204,21,0.92)', 6, 6);
+                drawArc(180, 230, 'rgba(239,68,68,0.95)', 6, 6);
+
+                ctx.font = `600 ${Math.max(11, Math.round(w * 0.19))}px "Roboto Mono", monospace`;
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                const start = Math.floor((state.ias - 45) / 10) * 10;
+                const end = Math.ceil((state.ias + 45) / 10) * 10;
+
+                for (let k = start; k <= end; k += 5) {
+                    if (k < 20) continue;
+                    const ty = cy + (state.ias - k) * pxPerKt;
+                    const maj = k % 10 === 0;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = maj ? 1.8 : 1;
+                    ctx.beginPath();
+                    ctx.moveTo(x + w - 10, ty);
+                    ctx.lineTo(x + w - (maj ? 20 : 15), ty);
+                    ctx.stroke();
+
+                    if (maj && k % 20 === 0) {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillText(k.toString(), x + w - 24, ty);
+                    }
+                }
+                ctx.restore();
+
+                // Boîte IAS actuelle
+                const boxH = 34;
+                const cyBox = y + h / 2;
+                ctx.save();
+                ctx.fillStyle = '#000000';
+                ctx.strokeStyle = '#22d3ee';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(x + w - 6, cyBox);
+                ctx.lineTo(x + w - 15, cyBox - 8);
+                ctx.lineTo(x + w - 15, cyBox - boxH / 2);
+                ctx.lineTo(x + 2, cyBox - boxH / 2);
+                ctx.lineTo(x + 2, cyBox + boxH / 2);
+                ctx.lineTo(x + w - 15, cyBox + boxH / 2);
+                ctx.lineTo(x + w - 15, cyBox + 8);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = `700 ${Math.max(15, Math.round(w * 0.27))}px "Roboto Mono", monospace`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(Math.round(state.ias).toString(), x + (w - 13) / 2, cyBox + 1);
+
+                const tas = Math.round(state.ias * (1 + state.alt * 0.000018));
+                const gs = Math.max(0, Math.round(tas - state.windSpd * Math.cos(((state.hdg - state.windDir) * Math.PI) / 180)));
+                ctx.fillStyle = 'rgba(10, 15, 25, 0.85)';
+                ctx.fillRect(x, y + h + 4, w, 34);
+                ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x, y + h + 4, w, 34);
+
+                ctx.font = '600 10px "Roboto Mono", monospace';
+                ctx.textAlign = 'left';
+                ctx.fillStyle = '#94a3b8';
+                ctx.fillText('TAS', x + 5, y + h + 15);
+                ctx.fillText('GS', x + 5, y + h + 29);
+                ctx.textAlign = 'right';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(`${tas} KT`, x + w - 5, y + h + 15);
+                ctx.fillStyle = '#e879f9';
+                ctx.fillText(`${gs} KT`, x + w - 5, y + h + 29);
+                ctx.restore();
+            }
+
+            /**
+             * Bandeau d'altitude (ALT en ft) + Vario (VSI en ft/min)
+             */
+            function drawAltitudeAndVsi(x, y, w, h) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(x, y, w, h);
+                ctx.clip();
+
+                ctx.fillStyle = 'rgba(10, 15, 25, 0.72)';
+                ctx.fillRect(x, y, w, h);
+                ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+                ctx.lineWidth = 1.2;
+                ctx.strokeRect(x, y, w, h);
+
+                const cy = y + h / 2;
+                const pxPerFt = h / 700;
+
+                const bugY = cy + (state.alt - target.altBug) * pxPerFt;
+                if (bugY >= y && bugY <= y + h) {
+                    ctx.fillStyle = '#22d3ee';
+                    ctx.beginPath();
+                    ctx.moveTo(x, bugY - 8);
+                    ctx.lineTo(x + 8, bugY - 8);
+                    ctx.lineTo(x + 8, bugY - 3);
+                    ctx.lineTo(x + 3, bugY);
+                    ctx.lineTo(x + 8, bugY + 3);
+                    ctx.lineTo(x + 8, bugY + 8);
+                    ctx.lineTo(x, bugY + 8);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                ctx.font = `600 ${Math.max(10, Math.round(w * 0.16))}px "Roboto Mono", monospace`;
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                const start = Math.floor((state.alt - 450) / 100) * 100;
+                const end = Math.ceil((state.alt + 450) / 100) * 100;
+
+                for (let a = start; a <= end; a += 50) {
+                    if (a < 0) continue;
+                    const ty = cy + (state.alt - a) * pxPerFt;
+                    const maj = a % 100 === 0;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = maj ? 1.8 : 1;
+                    ctx.beginPath();
+                    ctx.moveTo(x, ty);
+                    ctx.lineTo(x + (maj ? 11 : 6), ty);
+                    ctx.stroke();
+
+                    if (maj) {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillText(a.toString(), x + 15, ty);
+                    }
+                }
+                ctx.restore();
+
+                // Boîte ALT actuelle
+                const boxH = 34;
+                const cyBox = y + h / 2;
+                ctx.save();
+                ctx.fillStyle = '#000000';
+                ctx.strokeStyle = '#22d3ee';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(x + 4, cyBox);
+                ctx.lineTo(x + 13, cyBox - 8);
+                ctx.lineTo(x + 13, cyBox - boxH / 2);
+                ctx.lineTo(x + w - 2, cyBox - boxH / 2);
+                ctx.lineTo(x + w - 2, cyBox + boxH / 2);
+                ctx.lineTo(x + 13, cyBox + boxH / 2);
+                ctx.lineTo(x + 13, cyBox + 8);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = `700 ${Math.max(13, Math.round(w * 0.21))}px "Roboto Mono", monospace`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(Math.round(state.alt).toString(), x + 11 + (w - 13) / 2, cyBox + 1);
+
+                ctx.fillStyle = 'rgba(10, 15, 25, 0.85)';
+                ctx.fillRect(x, y + h + 4, w, 34);
+                ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x, y + h + 4, w, 34);
+
+                ctx.font = '600 10px "Roboto Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#22d3ee';
+                ctx.fillText('QNH 1013 hPa', x + w / 2, y + h + 15);
+                ctx.fillStyle = '#94a3b8';
+                ctx.fillText('29.92 inHg', x + w / 2, y + h + 29);
+
+                // VSI
+                const vsiX = x + w + 5;
+                const vsiW = 28;
+                ctx.fillStyle = 'rgba(10, 15, 25, 0.72)';
+                ctx.fillRect(vsiX, y + 18, vsiW, h - 36);
+                ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+                ctx.strokeRect(vsiX, y + 18, vsiW, h - 36);
+
+                const vsiCy = y + h / 2;
+                const vsiMaxH = (h - 48) / 2;
+                const clampedVsi = Math.max(-2000, Math.min(2000, state.vsi));
+                const vsiBarY = vsiCy - (clampedVsi / 2000) * vsiMaxH;
+
+                ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+                ctx.lineWidth = 1;
+                [-2, -1, 0, 1, 2].forEach((m) => {
+                    const gy = vsiCy - (m / 2) * vsiMaxH;
+                    ctx.beginPath();
+                    ctx.moveTo(vsiX, gy);
+                    ctx.lineTo(vsiX + 7, gy);
+                    ctx.stroke();
+                });
+
+                ctx.fillStyle = '#e879f9';
+                ctx.fillRect(vsiX + 10, Math.min(vsiCy, vsiBarY), 6, Math.abs(vsiBarY - vsiCy));
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '700 9px "Roboto Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(`${Math.round(state.vsi / 100) * 100}`, vsiX + vsiW / 2, y + 11);
+                ctx.restore();
+            }
+
+            /**
+             * Bandeau de cap (HSI) agrandi (hauteur 76px) + boîtier 44px + tendance de virage 6s + vecteur vent
+             */
+            function drawHSIHeading(cx, y, w, h) {
+                ctx.save();
+                const x = cx - w / 2;
+                ctx.fillStyle = 'rgba(10, 15, 25, 0.82)';
+                ctx.fillRect(x, y, w, h);
+                ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+                ctx.lineWidth = 1.2;
+                ctx.strokeRect(x, y, w, h);
+
+                ctx.beginPath();
+                ctx.rect(x, y, w, h);
+                ctx.clip();
+
+                const pxPerDeg = w / 76;
+                const card = { 0: 'N', 90: 'E', 180: 'S', 270: 'O' };
+
+                // Barre de tendance de virage magenta à 6 secondes
+                if (Math.abs(state.turnRate) > 0.15) {
+                    const trendDeg = state.turnRate * 6;
+                    const clampedTrendPx = Math.max(-w * 0.45, Math.min(w * 0.45, trendDeg * pxPerDeg));
+                    ctx.fillStyle = '#e879f9';
+                    ctx.fillRect(Math.min(cx, cx + clampedTrendPx), y + 2, Math.abs(clampedTrendPx), 5);
+                    ctx.beginPath();
+                    if (clampedTrendPx > 0) {
+                        ctx.moveTo(cx + clampedTrendPx, y + 4.5);
+                        ctx.lineTo(cx + clampedTrendPx - 6, y + 1);
+                        ctx.lineTo(cx + clampedTrendPx - 6, y + 8);
+                    } else {
+                        ctx.moveTo(cx + clampedTrendPx, y + 4.5);
+                        ctx.lineTo(cx + clampedTrendPx + 6, y + 1);
+                        ctx.lineTo(cx + clampedTrendPx + 6, y + 8);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                ctx.font = '700 18px "Roboto Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+
+                for (let off = -42; off <= 42; off += 5) {
+                    const raw = Math.round(state.hdg / 5) * 5 + off;
+                    const d = normAngle(raw);
+                    const tx = cx + (raw - state.hdg) * pxPerDeg;
+                    if (tx < x - 20 || tx > x + w + 20) continue;
+
+                    const maj = d % 10 === 0;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = maj ? 2.2 : 1.2;
+                    ctx.beginPath();
+                    ctx.moveTo(tx, y);
+                    ctx.lineTo(tx, y + (maj ? 18 : 10));
+                    ctx.stroke();
+
+                    if (maj) {
+                        const txt = card[d] || String(d / 10).padStart(2, '0');
+                        ctx.fillStyle = card[d] ? '#22d3ee' : '#ffffff';
+                        ctx.fillText(txt, tx, y + 26);
+                    }
+                }
+
+                // Bug de cap cyan
+                const diffBug = ((target.hdgBug - state.hdg + 540) % 360) - 180;
+                const bx = cx + diffBug * pxPerDeg;
+                if (bx >= x - 16 && bx <= x + w + 16) {
+                    ctx.strokeStyle = '#22d3ee';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(bx - 12, y + 2);
+                    ctx.lineTo(bx + 12, y + 2);
+                    ctx.lineTo(bx + 6, y + 16);
+                    ctx.lineTo(bx - 6, y + 16);
+                    ctx.closePath();
+                    ctx.stroke();
+                }
+                ctx.restore();
+
+                // Boîtier numérique du cap courant (hauteur 44px)
+                ctx.save();
+                const boxW = 92;
+                const boxH = 44;
+                ctx.fillStyle = '#000000';
+                ctx.strokeStyle = '#22d3ee';
+                ctx.lineWidth = 2.2;
+                ctx.fillRect(cx - boxW / 2, y - boxH, boxW, boxH);
+                ctx.strokeRect(cx - boxW / 2, y - boxH, boxW, boxH);
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '700 22px "Roboto Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(`${String(Math.round(normAngle(state.hdg))).padStart(3, '0')}°`, cx, y - boxH / 2 + 1);
+
+                // Vecteur Vent
+                const wx = x - 86;
+                const wy = y + h / 2;
+                if (wx > 30) {
+                    ctx.fillStyle = 'rgba(10,15,25,0.82)';
+                    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+                    ctx.lineWidth = 1;
+                    ctx.fillRect(wx - 40, y, 76, h);
+                    ctx.strokeRect(wx - 40, y, 76, h);
+
+                    ctx.save();
+                    ctx.translate(wx - 22, wy);
+                    ctx.rotate(((state.windDir - state.hdg + 180) * Math.PI) / 180);
+                    ctx.strokeStyle = '#22d3ee';
+                    ctx.lineWidth = 2.2;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -16);
+                    ctx.lineTo(0, 16);
+                    ctx.moveTo(-6, 9); ctx.lineTo(0, 16); ctx.lineTo(6, 9);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    ctx.fillStyle = '#94a3b8';
+                    ctx.font = '600 10px "Roboto Mono", monospace';
+                    ctx.textAlign = 'left';
+                    ctx.fillText('VENT', wx - 8, y + h * 0.34);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '700 14px "Roboto Mono", monospace';
+                    ctx.fillText(`${state.windSpd}KT`, wx - 8, y + h * 0.68);
+                }
+                ctx.restore();
+            }
+
+            /**
+             * Barre de statut supérieure Dynon SkyView (COM, AP, OAT, UTC)
+             */
+            function drawTopStatusBar() {
+                const barH = 28;
+                ctx.save();
+                ctx.fillStyle = 'rgba(6, 10, 16, 0.88)';
+                ctx.fillRect(0, 0, width, barH);
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(0, barH);
+                ctx.lineTo(width, barH);
+                ctx.stroke();
+
+                ctx.font = '700 11px "Roboto Mono", monospace';
+                ctx.textBaseline = 'middle';
+
+                ctx.textAlign = 'left';
+                ctx.fillStyle = '#22c55e';
+                ctx.fillText('COM1 118.050', 12, barH / 2);
+                ctx.fillStyle = '#94a3b8';
+                ctx.fillText('STBY 121.500', 112, barH / 2);
+
+                ctx.textAlign = 'center';
+                const apText = demoMode ? 'AP  HDG  ALT  NAV  [DÉMO]' : 'FD  HDG  ALT  [MANUEL]';
+                ctx.fillStyle = demoMode ? '#22d3ee' : '#22c55e';
+                ctx.fillText(apText, width / 2, barH / 2);
+
+                ctx.textAlign = 'right';
+                const oat = Math.round(15 - (state.alt / 1000) * 2);
+                const now = new Date();
+                const hh = String(now.getUTCHours()).padStart(2, '0');
+                const mm = String(now.getUTCMinutes()).padStart(2, '0');
+                ctx.fillStyle = '#e2e8f0';
+                ctx.fillText(`OAT ${oat >= 0 ? '+' : ''}${oat}°C   ${hh}:${mm}Z`, width - 12, barH / 2);
+                ctx.restore();
+            }
+
+            // Boucle d'animation sécurisée avec try/catch global
+            let lastTs = performance.now();
+            function frame(now) {
+                try {
+                    const dt = Math.min(Math.max((now - lastTs) / 1000, 0), 0.08);
+                    lastTs = now;
+
+                    if (demoMode) {
+                        demoTime += dt;
+                        target.roll = Math.sin(demoTime * 0.48) * 26;
+                        target.pitch = Math.sin(demoTime * 0.35) * 5.5;
+                        target.ias = 122 + Math.sin(demoTime * 0.3) * 14;
+                        target.vsi = Math.round((target.pitch * 120) / 50) * 50;
+                        target.alt = Math.max(800, Math.min(18000, target.alt + (target.vsi * dt) / 60));
+                        target.aoa = Math.max(10, Math.min(88, 28 + target.pitch * 3.8 + Math.abs(target.roll) * 0.35));
+                        target.slip = Math.sin(demoTime * 0.9) * 0.14;
+                    }
+
+                    // Lissage fluide des paramètres
+                    const sm = Math.min(1, dt * 8.5);
+                    state.pitch += (target.pitch - state.pitch) * sm;
+                    state.roll += (target.roll - state.roll) * sm;
+                    state.ias += (target.ias - state.ias) * sm;
+                    state.alt += (target.alt - state.alt) * sm;
+                    state.vsi += (target.vsi - state.vsi) * sm;
+                    state.aoa += (target.aoa - state.aoa) * sm;
+                    state.slip += (target.slip - state.slip) * sm;
+
+                    // Physique de virage coordonné : omega (deg/s) = 1091 * tan(roll) / TAS
+                    const tas = Math.max(50, state.ias * (1 + state.alt * 0.000018));
+                    const rollRad = (state.roll * Math.PI) / 180;
+                    const turnRate = Math.abs(state.roll) > 0.3 ? (1091 * Math.tan(rollRad)) / tas : 0;
+                    state.turnRate = turnRate;
+
+                    if (Math.abs(turnRate) > 0.01) {
+                        target.hdg = normAngle(target.hdg + turnRate * dt);
+                        if (activeSlider !== 'hdg') {
+                            inputs.hdg.value = Math.round(target.hdg);
+                        }
+                        labels.hdg.textContent = `${String(Math.round(target.hdg)).padStart(3, '0')}°`;
+                    }
+                    if (demoMode) {
+                        syncUI(false);
+                    }
+                    state.hdg = lerpAngle(state.hdg, target.hdg, sm);
+
+                    // Défilement du terrain proportionnel à la vitesse
+                    terrainScroll += dt * (state.ias / 120) * 1.1;
+
+                    // Horloge UTC du bezel
+                    const dNow = new Date();
+                    bezelClock.textContent = `${String(dNow.getUTCHours()).padStart(2, '0')}:${String(dNow.getUTCMinutes()).padStart(2, '0')} UTC`;
+
+                    // Rendu
+                    ctx.clearRect(0, 0, width, height);
+
+                    const cx = width / 2;
+                    const cy = height * 0.48;
+                    const radius = Math.min(width, height) * 0.41;
+                    const pxPerDeg = radius / 21;
+
+                    drawSyntheticVision(cx, cy, pxPerDeg);
+                    drawRollArcAndSlip(cx, cy, radius);
+                    drawAircraftAndFPV(cx, cy, pxPerDeg);
+
+                    const tapeW = Math.max(68, Math.min(92, width * 0.105));
+                    const tapeH = height * 0.58;
+                    const tapeY = height * 0.17;
+                    drawAirspeedTape(16, tapeY, tapeW, tapeH);
+                    drawAltitudeAndVsi(width - 16 - tapeW - 33, tapeY, tapeW, tapeH);
+
+                    if (width >= 560) {
+                        drawAoAGauge(16 + tapeW + 14, tapeY + 34, tapeH - 68);
+                    }
+
+                    const hsiW = Math.min(width * 0.52, 430);
+                    const hsiH = 76;
+                    drawHSIHeading(cx, height - hsiH - 10, hsiW, hsiH);
+
+                    drawTopStatusBar();
+
+                    requestAnimationFrame(frame);
+                } catch (err) {
+                    errorBanner.style.display = 'block';
+                    errorBanner.textContent = `Erreur PFD : ${err && err.message ? err.message : err}`;
+                    console.error('Erreur dans la boucle de rendu PFD :', err);
+                }
+            }
+
+            // Initialisation propre
+            window.addEventListener('load', () => {
+                resize();
+                syncUI(false);
+                requestAnimationFrame(frame);
+            });
+        })();
+    </script>
+</body>
+</html>
