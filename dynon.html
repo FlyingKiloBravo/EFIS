@@ -2,1412 +2,905 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>KILO BRAVO SkyView HDX - PFD / EFIS</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>KILO BRAVO - EFIS / PFD / HSI</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        html, body {
-            margin: 0;
-            padding: 0;
-            min-height: 100%;
-            background: #050811;
-            color: #e2e8f0;
+        body {
             font-family: 'Inter', sans-serif;
+            background-color: #070a0f;
+            color: #e2e8f0;
+            overflow-x: hidden;
         }
-        .mono { font-family: 'Roboto Mono', monospace; }
-
-        .efis-shell {
-            width: 100%;
-            max-width: 1280px;
-            margin: 0 auto;
-            padding: 10px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
+        .font-mono-efis {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        input[type=range] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            height: 22px;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 3px;
+            background: #1e293b;
+            border: 1px solid #334155;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 4px;
+            background: #06b6d4;
+            border: 2px solid #cffafe;
+            margin-top: -6px;
+            cursor: pointer;
+            box-shadow: 0 0 8px rgba(6, 182, 212, 0.55);
+        }
+        input[type=range]:focus {
+            outline: none;
         }
         .efis-bezel {
-            background: linear-gradient(180deg, #111827 0%, #070b14 100%);
-            border: 1px solid rgba(148, 163, 184, 0.25);
-            border-radius: 16px;
-            box-shadow: 0 20px 55px rgba(0, 0, 0, 0.85);
-            overflow: hidden;
+            background: linear-gradient(160deg, #161c26, #0a0f17);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.08);
         }
-        .top-status-bar {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 8px 14px;
-            background: rgba(2, 6, 23, 0.94);
-            border-bottom: 1px solid rgba(56, 189, 248, 0.25);
-            font-size: 12px;
-        }
-        .pfd-stage {
-            position: relative;
-            width: 100%;
-            height: clamp(410px, 60vh, 620px);
-            background: #04070e;
-        }
-        #efis-canvas {
-            display: block;
-            width: 100%;
-            height: 100%;
-        }
-
-        /* Section HSI dédiée (bande 76px + boîtier numérique 44px) */
-        .hsi-section {
-            position: relative;
-            background: #060b16;
-            border-top: 1px solid rgba(56, 189, 248, 0.35);
-            border-bottom: 1px solid rgba(148, 163, 184, 0.22);
-            padding: 10px 14px 12px;
-            display: none;
-        }
-        #hsi-canvas {
-            display: block;
-            width: 100%;
-            height: 256px;
-        }
-
-        /* Bloc de commandes SOUS le HSI */
-        .controls-under-hsi {
-            background: rgba(9, 14, 26, 0.96);
-            border: 1px solid rgba(148, 163, 184, 0.24);
-            border-radius: 14px;
-            padding: 12px 14px;
-            box-shadow: 0 14px 35px rgba(0, 0, 0, 0.65);
-        }
-        .controls-header {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding-bottom: 10px;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-        }
-        .controls-header.collapsed {
-            padding-bottom: 0;
-            border-bottom: none;
-        }
-        .controls-body.collapsed {
-            display: none;
-        }
-        .ctrl-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-            gap: 10px 14px;
-            margin-top: 12px;
-        }
-        .ctrl-box {
-            background: rgba(15, 23, 42, 0.78);
-            border: 1px solid rgba(148, 163, 184, 0.16);
-            border-radius: 10px;
-            padding: 8px 10px;
-        }
-        .ctrl-top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 11px;
-            margin-bottom: 4px;
-        }
-        .ctrl-name { color: #94a3b8; font-weight: 600; }
-        .ctrl-val { color: #38bdf8; font-weight: 700; }
-        .ctrl-val.ok { color: #34d399; }
-        .ctrl-val.warn { color: #facc15; }
-        .ctrl-val.danger { color: #f87171; }
-        input[type="range"] {
-            width: 100%;
-            accent-color: #38bdf8;
-            cursor: pointer;
-        }
-        .aoa-panel {
-            margin-top: 12px;
-            background: rgba(15, 23, 42, 0.85);
-            border: 1px solid rgba(56, 189, 248, 0.28);
-            border-radius: 12px;
-            padding: 10px 12px;
-        }
-        .aoa-stats {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-            gap: 8px;
-            margin-top: 8px;
-        }
-        .aoa-stat {
-            background: rgba(2, 6, 23, 0.75);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 8px;
-            padding: 6px 8px;
-            text-align: center;
-        }
-        .aoa-stat small {
-            display: block;
-            font-size: 10px;
-            color: #94a3b8;
-        }
-        .aircraft-panel {
-            margin-top: 12px;
-            background: rgba(15, 23, 42, 0.72);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 12px;
-            padding: 10px 12px;
-        }
-        .aircraft-panel-body.collapsed {
-            display: none;
-        }
-        .param-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-            gap: 8px;
-            margin-top: 8px;
-        }
-        .param-field label {
-            display: block;
-            font-size: 10px;
-            color: #94a3b8;
-            margin-bottom: 2px;
-        }
-        .param-field input, .param-field select {
-            width: 100%;
-            background: #020617;
-            border: 1px solid #334155;
-            color: #f8fafc;
-            border-radius: 6px;
-            padding: 5px 7px;
-            font-size: 12px;
-        }
-        .btn-efis {
-            background: #1e293b;
-            border: 1px solid #475569;
-            color: #e2e8f0;
-            border-radius: 8px;
-            padding: 5px 10px;
-            font-size: 11px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.15s ease, border-color 0.15s ease;
-        }
-        .btn-efis:hover { background: #334155; }
-        .btn-efis.active {
-            background: #0284c7;
-            border-color: #7dd3fc;
-            color: #ffffff;
-        }
-        #error-banner {
-            display: none;
-            position: absolute;
-            inset: 14px;
-            z-index: 30;
-            background: rgba(127, 29, 29, 0.95);
-            border: 2px solid #fca5a5;
-            border-radius: 12px;
-            padding: 16px;
-            color: #fef2f2;
-            font-size: 13px;
+        .ctrl-item {
+            background: rgba(15, 23, 42, 0.65);
+            border: 1px solid rgba(51, 65, 85, 0.7);
+            border-radius: 0.75rem;
+            padding: 0.6rem 0.75rem;
         }
     </style>
 </head>
-<body>
-    <div class="efis-shell">
-        <div class="efis-bezel">
-            <!-- 1. Barre de statut supérieure -->
-            <header class="top-status-bar mono">
-                <div class="flex flex-wrap items-center gap-3">
-                    <span class="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-300 font-bold tracking-wider">KILO BRAVO</span>
-                    <span id="status-aircraft" class="text-emerald-300 font-semibold">SUPER GUEPARD</span>
-                    <span id="status-flap" class="text-amber-300">FLAP 0 (LISSE)</span>
-                </div>
-                <div class="flex flex-wrap items-center gap-4 text-slate-300">
-                    <span>COM1 <strong class="text-emerald-400">118.500</strong></span>
-                    <span id="status-ap">AP <strong class="text-sky-300">MAN</strong></span>
-                    <span>OAT <strong class="text-cyan-300">+14°C</strong></span>
-                    <span id="status-utc" class="text-slate-200">00:00:00Z</span>
-                </div>
-            </header>
+<body class="min-h-screen flex flex-col items-center justify-center p-2 sm:p-4">
 
-            <!-- 2. PFD principal (Synthetic Vision 360° sans montagnes + instruments + AoA par segments) -->
-            <div class="pfd-stage">
-                <canvas id="efis-canvas"></canvas>
-                <div id="error-banner" class="mono"></div>
+    <div class="w-full max-w-5xl flex flex-col gap-3">
+
+        <!-- En-tête compact -->
+        <header class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div class="flex items-center gap-2.5">
+                <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]"></div>
+                <h1 class="text-sm sm:text-base font-bold tracking-wider text-slate-100">
+                    KILO BRAVO <span class="text-cyan-400 font-mono-efis text-xs font-semibold ml-1">EFIS / PFD / HSI</span>
+                </h1>
             </div>
+            <div class="flex items-center gap-2 text-[11px] font-mono-efis text-slate-400">
+                <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-400">
+                    MODE: <span id="status-mode">MANUEL</span>
+                </span>
+                <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700">
+                    QNH <span class="text-cyan-300">1013</span>
+                </span>
+            </div>
+        </header>
 
-            <!-- 3. Section HSI / Cap (bande 76px + boîtier 44px) -->
-            <section class="hsi-section mono" aria-label="Indicateur de cap HSI">
-                <canvas id="hsi-canvas"></canvas>
-            </section>
+        <!-- Écran EFIS principal (PFD + demi-rose HSI superposée) -->
+        <div class="efis-bezel p-2 sm:p-3 rounded-2xl border border-slate-700/80 w-full">
+            <div class="relative w-full aspect-[4/3] sm:aspect-[16/10] bg-black rounded-xl overflow-hidden border-2 border-slate-800 shadow-inner">
+                <canvas id="efis-canvas" class="w-full h-full block"></canvas>
+            </div>
         </div>
 
-        <!-- 4. Bloc de commandes SOUS le HSI (masqué par défaut, repliable) -->
-        <section class="controls-under-hsi mono" aria-label="Commandes de vol et profils">
-            <div id="controls-header" class="controls-header collapsed">
+        <!-- Barre de bascule des réglages (masqués par défaut) -->
+        <div class="bg-slate-900/95 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5">
+                <button id="btn-toggle-controls" class="px-3 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition active:scale-95">
+                    Afficher les réglages
+                </button>
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-bold text-sky-400 tracking-wide">COMMANDES DE VOL • SOUS HSI</span>
-                    <span id="status-vs-bar" class="text-xs text-emerald-300">VS 78 KM/H • 1.00 G</span>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <button id="btn-level" type="button" class="btn-efis">Palier</button>
-                    <button id="btn-demo" type="button" class="btn-efis">Démo Vol Auto</button>
-                    <button id="btn-toggle-controls" type="button" class="btn-efis" aria-expanded="false">Afficher les réglages</button>
+                    <button id="btn-sensor" class="px-3 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 transition active:scale-95">
+                        Capteurs: OFF
+                    </button>
+                    <button id="btn-sensor-zero" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition active:scale-95">
+                        Zéro
+                    </button>
+                    <button id="btn-center" class="px-3 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition active:scale-95">
+                        Palier
+                    </button>
+                    <button id="btn-demo" class="px-3 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/50 transition active:scale-95">
+                        Démo: OFF
+                    </button>
                 </div>
             </div>
 
-            <div id="controls-body" class="controls-body collapsed">
-                <!-- Sliders de vol -->
-                <div class="ctrl-grid">
-                    <div class="ctrl-box">
-                        <div class="ctrl-top"><span class="ctrl-name">ROULIS</span><span id="val-roll" class="ctrl-val">0.0°</span></div>
-                        <input id="ctrl-roll" type="range" min="-60" max="60" step="0.5" value="0">
+            <!-- Panneau de réglages replié par défaut -->
+            <div id="controls-panel" class="hidden border-t border-slate-800 p-3 sm:p-4 flex flex-col gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <!-- Tangage -->
+                    <div class="ctrl-item">
+                        <div class="flex justify-between text-[11px] font-mono-efis mb-1">
+                            <span class="text-slate-400">TANGAGE</span>
+                            <span id="val-pitch" class="text-emerald-400 font-bold">0.0°</span>
+                        </div>
+                        <input id="ctrl-pitch" type="range" min="-25" max="25" step="0.5" value="0" class="w-full">
                     </div>
-                    <div class="ctrl-box">
-                        <div class="ctrl-top"><span class="ctrl-name">TANGAGE</span><span id="val-pitch" class="ctrl-val">0.0°</span></div>
-                        <input id="ctrl-pitch" type="range" min="-25" max="25" step="0.5" value="0">
-                    </div>
-                    <div class="ctrl-box">
-                        <div class="ctrl-top"><span class="ctrl-name">VITESSE (IAS)</span><span id="val-ias" class="ctrl-val">159 KM/H</span></div>
-                        <input id="ctrl-ias" type="range" min="40" max="390" step="1" value="159">
-                    </div>
-                    <div class="ctrl-box">
-                        <div class="ctrl-top"><span class="ctrl-name">ALTITUDE</span><span id="val-alt" class="ctrl-val">4500 FT</span></div>
-                        <input id="ctrl-alt" type="range" min="0" max="18000" step="50" value="4500">
-                    </div>
-                    <div class="ctrl-box">
-                        <div class="ctrl-top"><span class="ctrl-name">CAP (HDG)</span><span id="val-hdg" class="ctrl-val">360°</span></div>
-                        <input id="ctrl-hdg" type="range" min="0" max="359" step="1" value="360">
-                    </div>
-                    <div class="ctrl-box">
-                        <div class="ctrl-top"><span class="ctrl-name">VARIO (VSI)</span><span id="val-vsi" class="ctrl-val">0 FT/M</span></div>
-                        <input id="ctrl-vsi" type="range" min="-2500" max="2500" step="50" value="0">
-                    </div>
-                    <div class="ctrl-box">
-                        <div class="ctrl-top"><span class="ctrl-name">VENT (KM/H)</span><span id="val-wind-spd" class="ctrl-val">33 KM/H</span></div>
-                        <input id="ctrl-wind-spd" type="range" min="0" max="90" step="1" value="33">
-                    </div>
-                    <div class="ctrl-box">
-                        <div class="ctrl-top"><span class="ctrl-name">VOLETS</span><span id="val-flap" class="ctrl-val">LISSE</span></div>
-                        <select id="flap-select" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 mt-1">
-                            <option value="0">Lisse (Flap 0)</option>
-                            <option value="1">Volets 1 (Décollage)</option>
-                            <option value="2">Plein volets (Flap 2)</option>
-                        </select>
-                    </div>
-                </div>
 
-                <!-- Réglage AoA + Facteur de charge + Décrochage dynamique -->
-                <div class="aoa-panel">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <span class="text-xs font-bold text-cyan-300">RÉGLAGE AOA (BASE) &amp; DÉCROCHAGE DYNAMIQUE</span>
+                    <!-- Roulis -->
+                    <div class="ctrl-item">
+                        <div class="flex justify-between text-[11px] font-mono-efis mb-1">
+                            <span class="text-slate-400">ROULIS</span>
+                            <span id="val-roll" class="text-emerald-400 font-bold">0.0°</span>
+                        </div>
+                        <input id="ctrl-roll" type="range" min="-60" max="60" step="0.5" value="0" class="w-full">
+                    </div>
+
+                    <!-- Vitesse km/h -->
+                    <div class="ctrl-item">
+                        <div class="flex justify-between text-[11px] font-mono-efis mb-1">
+                            <span class="text-slate-400">VITESSE (KM/H)</span>
+                            <span id="val-speed" class="text-cyan-300 font-bold">145</span>
+                        </div>
+                        <input id="ctrl-speed" type="range" min="40" max="280" step="1" value="145" class="w-full">
+                    </div>
+
+                    <!-- Altitude ft -->
+                    <div class="ctrl-item">
+                        <div class="flex justify-between text-[11px] font-mono-efis mb-1">
+                            <span class="text-slate-400">ALTITUDE (FT)</span>
+                            <span id="val-alt" class="text-cyan-300 font-bold">1500</span>
+                        </div>
+                        <input id="ctrl-alt" type="range" min="0" max="12000" step="10" value="1500" class="w-full">
+                    </div>
+
+                    <!-- Cap HDG -->
+                    <div class="ctrl-item">
+                        <div class="flex justify-between text-[11px] font-mono-efis mb-1">
+                            <span class="text-slate-400">CAP (HDG)</span>
+                            <span id="val-hdg" class="text-white font-bold">166°</span>
+                        </div>
+                        <input id="ctrl-hdg" type="range" min="0" max="359" step="1" value="166" class="w-full">
+                    </div>
+
+                    <!-- Vitesse du vent -->
+                    <div class="ctrl-item">
+                        <div class="flex justify-between text-[11px] font-mono-efis mb-1">
+                            <span class="text-slate-400">VENT (KM/H)</span>
+                            <span id="val-wind-spd" class="text-cyan-300 font-bold">24</span>
+                        </div>
+                        <input id="ctrl-wind-spd" type="range" min="0" max="80" step="1" value="24" class="w-full">
+                    </div>
+
+                    <!-- Direction du vent -->
+                    <div class="ctrl-item">
+                        <div class="flex justify-between text-[11px] font-mono-efis mb-1">
+                            <span class="text-slate-400">VENT DIR</span>
+                            <span id="val-wind-dir" class="text-cyan-300 font-bold">310°</span>
+                        </div>
+                        <input id="ctrl-wind-dir" type="range" min="0" max="359" step="1" value="310" class="w-full">
+                    </div>
+
+                    <!-- Route / GPS (DTK + XTK) -->
+                    <div class="ctrl-item flex flex-col justify-between gap-1.5">
+                        <div class="flex items-center justify-between text-[11px] font-mono-efis">
+                            <span class="text-slate-400">ROUTE / GPS</span>
+                            <button id="btn-route-toggle" class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 border border-slate-600 text-slate-300">
+                                Route: OFF
+                            </button>
+                        </div>
                         <div class="flex items-center gap-2">
-                            <span id="val-aoa-base" class="text-xs font-bold text-sky-300">28%</span>
-                            <button id="btn-reset-aoa" type="button" class="btn-efis">Reset AoA</button>
+                            <span class="text-[10px] font-mono-efis text-slate-400 w-8">DTK</span>
+                            <input id="ctrl-dtk" type="range" min="0" max="359" step="1" value="180" class="w-full">
+                            <span id="val-dtk" class="text-[10px] font-mono-efis text-fuchsia-300 w-9 text-right">180°</span>
                         </div>
-                    </div>
-                    <input id="ctrl-aoa-base" type="range" min="5" max="85" step="1" value="28" class="mt-2">
-                    <div class="aoa-stats">
-                        <div class="aoa-stat">
-                            <small>Charge (n)</small>
-                            <span id="val-load-factor" class="ctrl-val ok">1.00 g</span>
-                        </div>
-                        <div class="aoa-stat">
-                            <small>Décroch. (Vs)</small>
-                            <span id="val-vs-dyn" class="ctrl-val danger">78 KM/H</span>
-                        </div>
-                        <div class="aoa-stat">
-                            <small>AoA effectif (+Δ ligne droite)</small>
-                            <span id="val-aoa-eff" class="ctrl-val ok">28% (+0%)</span>
+                        <div class="flex items-center gap-2">
+                            <span class="text-[10px] font-mono-efis text-slate-400 w-8">XTK</span>
+                            <input id="ctrl-xtk" type="range" min="-2" max="2" step="0.1" value="0" class="w-full">
+                            <span id="val-xtk" class="text-[10px] font-mono-efis text-fuchsia-300 w-9 text-right">0.0</span>
                         </div>
                     </div>
                 </div>
-
-                <!-- 2 Profils d'avions / ULM personnalisables (MASQUÉS par défaut) -->
-                <div class="aircraft-panel" id="aircraft-panel">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="text-xs font-bold text-emerald-300">PROFIL AVION / ULM</span>
-                            <button id="btn-toggle-aircraft" type="button" class="btn-efis" aria-expanded="false">Afficher réglages avion</button>
-                        </div>
-                        <div id="aircraft-slot-buttons" class="flex items-center gap-2 hidden">
-                            <button id="slot-1" type="button" class="btn-efis active">1: SUPER GUEPARD</button>
-                            <button id="slot-2" type="button" class="btn-efis">2: SKYPER GT9</button>
-                        </div>
-                    </div>
-
-                    <div id="aircraft-panel-body" class="aircraft-panel-body collapsed">
-                        <div class="flex flex-wrap items-center justify-end gap-2 mt-2">
-                            <select id="preset-select" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs">
-                                <option value="">Modèle rapide…</option>
-                                <option value="guepard">Super Guépard (ULM)</option>
-                                <option value="skyper">Skyper GT9 (ULM)</option>
-                                <option value="dr400">Robin DR400</option>
-                                <option value="c172">Cessna 172</option>
-                            </select>
-                        </div>
-
-                        <div class="param-grid">
-                            <div class="param-field">
-                                <label for="param-name">Nom appareil</label>
-                                <input id="param-name" type="text" maxlength="18" value="SUPER GUEPARD">
-                            </div>
-                            <div class="param-field">
-                                <label for="param-aoa-sens">Sensibilité AoA</label>
-                                <input id="param-aoa-sens" type="number" min="0.5" max="2.2" step="0.05" value="1.00">
-                            </div>
-                            <div class="param-field">
-                                <label for="param-vs0">Vs0 (km/h)</label>
-                                <input id="param-vs0" type="number" min="30" max="200" step="1" value="65">
-                            </div>
-                            <div class="param-field">
-                                <label for="param-vs1">Vs1 (km/h)</label>
-                                <input id="param-vs1" type="number" min="35" max="220" step="1" value="78">
-                            </div>
-                            <div class="param-field">
-                                <label for="param-vfe">Vfe (km/h)</label>
-                                <input id="param-vfe" type="number" min="60" max="300" step="1" value="109">
-                            </div>
-                            <div class="param-field">
-                                <label for="param-vno">Vno (km/h)</label>
-                                <input id="param-vno" type="number" min="100" max="380" step="1" value="180">
-                            </div>
-                            <div class="param-field">
-                                <label for="param-vne">Vne (km/h)</label>
-                                <input id="param-vne" type="number" min="120" max="460" step="1" value="209">
-                            </div>
-                            <div class="param-field">
-                                <label for="param-vref">Vref (km/h)</label>
-                                <input id="param-vref" type="number" min="60" max="380" step="1" value="159">
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <p id="sensor-msg" class="text-[11px] font-mono-efis text-slate-400 hidden"></p>
             </div>
-        </section>
+        </div>
     </div>
 
     <script>
-    (function () {
-        const pfdCanvas = document.getElementById('efis-canvas');
-        const pfdCtx = pfdCanvas.getContext('2d');
-        const hsiCanvas = document.getElementById('hsi-canvas');
-        const hsiCtx = hsiCanvas.getContext('2d');
-        const errBanner = document.getElementById('error-banner');
+        const canvas = document.getElementById('efis-canvas');
+        const ctx = canvas.getContext('2d');
 
-        function showError(msg) {
-            errBanner.style.display = 'block';
-            errBanner.textContent = 'Erreur d’exécution EFIS : ' + msg;
-        }
-
-        // Préréglages aérodynamiques (toutes vitesses en km/h)
-        const AIRCRAFT_PRESETS = {
-            guepard: { name: 'SUPER GUEPARD', vs0: 65, vs1: 78, vfe: 109, vno: 180, vne: 209, vref: 159, aoaSens: 1.00 },
-            skyper:  { name: 'SKYPER GT9',    vs0: 61, vs1: 78, vfe: 120, vno: 205, vne: 250, vref: 200, aoaSens: 1.00 },
-            c172:    { name: 'CESSNA 172',    vs0: 74, vs1: 89, vfe: 157, vno: 239, vne: 302, vref: 194, aoaSens: 1.00 },
-            dr400:   { name: 'ROBIN DR400',   vs0: 83, vs1: 98, vfe: 144, vno: 215, vne: 307, vref: 204, aoaSens: 1.00 }
-        };
-
-        const STORAGE_KEY = 'kb_efis_under_hsi_v2';
-        let slots = [
-            { ...AIRCRAFT_PRESETS.guepard },
-            { ...AIRCRAFT_PRESETS.skyper }
-        ];
-        try {
-            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-            if (Array.isArray(saved) && saved.length === 2) {
-                slots = [
-                    { ...AIRCRAFT_PRESETS.guepard, ...saved[0] },
-                    { ...AIRCRAFT_PRESETS.skyper, ...saved[1] }
-                ];
-            }
-        } catch (_) {}
-
-        let activeSlot = 0;
-        let flapStage = 0; // 0 = lisse, 1 = décollage, 2 = plein volets
-        let demoMode = false;
-        let demoTime = 0;
-        let terrainScroll = 0;
-
+        // État cible et état lissé
         const target = {
-            roll: 0,
             pitch: 0,
-            ias: 159,
-            alt: 4500,
-            hdg: 360,
-            vsi: 0,
-            aoaBase: 28,
-            aoaEff: 28,
-            loadFactor: 1,
-            vsDyn: 78,
-            slip: 0,
+            roll: 0,
+            speedKmh: 145,
+            altFt: 1500,
+            hdg: 166,
+            windSpdKmh: 24,
             windDir: 310,
-            windSpdKmh: 33
+            routeActive: false,
+            dtk: 180,
+            xtk: 0 // écart latéral en NM (-2 à +2)
         };
         const state = { ...target };
 
-        const normAngle = (a) => ((a % 360) + 360) % 360;
-        const lerpAngle = (cur, dst, t) => {
-            const diff = ((dst - cur + 540) % 360) - 180;
-            return normAngle(cur + diff * t);
-        };
-        const getAircraft = () => slots[activeSlot];
-        const getVsConfig = () => {
-            const ac = getAircraft();
-            if (flapStage === 2) return ac.vs0;
-            if (flapStage === 1) return Math.round((ac.vs0 + ac.vs1) * 0.5);
-            return ac.vs1;
-        };
+        let demoMode = false;
+        let demoTime = 0;
+        let controlsOpen = false;
+        let sensorActive = false;
+        let sensorZero = { pitch: 0, roll: 0 };
+        let lastSensor = { pitch: 0, roll: 0 };
+        let groundScroll = 0;
 
         const els = {
-            roll: document.getElementById('ctrl-roll'),
-            pitch: document.getElementById('ctrl-pitch'),
-            ias: document.getElementById('ctrl-ias'),
-            alt: document.getElementById('ctrl-alt'),
-            hdg: document.getElementById('ctrl-hdg'),
-            vsi: document.getElementById('ctrl-vsi'),
-            windSpd: document.getElementById('ctrl-wind-spd'),
-            aoaBase: document.getElementById('ctrl-aoa-base'),
-            valRoll: document.getElementById('val-roll'),
+            statusMode: document.getElementById('status-mode'),
+            controlsPanel: document.getElementById('controls-panel'),
+            btnToggleControls: document.getElementById('btn-toggle-controls'),
+            btnDemo: document.getElementById('btn-demo'),
+            btnCenter: document.getElementById('btn-center'),
+            btnSensor: document.getElementById('btn-sensor'),
+            btnSensorZero: document.getElementById('btn-sensor-zero'),
+            btnRouteToggle: document.getElementById('btn-route-toggle'),
+            sensorMsg: document.getElementById('sensor-msg'),
+            ctrlPitch: document.getElementById('ctrl-pitch'),
+            ctrlRoll: document.getElementById('ctrl-roll'),
+            ctrlSpeed: document.getElementById('ctrl-speed'),
+            ctrlAlt: document.getElementById('ctrl-alt'),
+            ctrlHdg: document.getElementById('ctrl-hdg'),
+            ctrlWindSpd: document.getElementById('ctrl-wind-spd'),
+            ctrlWindDir: document.getElementById('ctrl-wind-dir'),
+            ctrlDtk: document.getElementById('ctrl-dtk'),
+            ctrlXtk: document.getElementById('ctrl-xtk'),
             valPitch: document.getElementById('val-pitch'),
-            valIas: document.getElementById('val-ias'),
+            valRoll: document.getElementById('val-roll'),
+            valSpeed: document.getElementById('val-speed'),
             valAlt: document.getElementById('val-alt'),
             valHdg: document.getElementById('val-hdg'),
-            valVsi: document.getElementById('val-vsi'),
             valWindSpd: document.getElementById('val-wind-spd'),
-            valFlap: document.getElementById('val-flap'),
-            valAoaBase: document.getElementById('val-aoa-base'),
-            valLoad: document.getElementById('val-load-factor'),
-            valVsDyn: document.getElementById('val-vs-dyn'),
-            valAoaEff: document.getElementById('val-aoa-eff'),
-            statusAircraft: document.getElementById('status-aircraft'),
-            statusFlap: document.getElementById('status-flap'),
-            statusAp: document.getElementById('status-ap'),
-            statusUtc: document.getElementById('status-utc'),
-            statusVsBar: document.getElementById('status-vs-bar'),
-            controlsHeader: document.getElementById('controls-header'),
-            controlsBody: document.getElementById('controls-body'),
-            btnToggle: document.getElementById('btn-toggle-controls'),
-            aircraftBody: document.getElementById('aircraft-panel-body'),
-            aircraftSlotButtons: document.getElementById('aircraft-slot-buttons'),
-            btnToggleAircraft: document.getElementById('btn-toggle-aircraft'),
-            btnLevel: document.getElementById('btn-level'),
-            btnDemo: document.getElementById('btn-demo'),
-            btnResetAoa: document.getElementById('btn-reset-aoa'),
-            slot1: document.getElementById('slot-1'),
-            slot2: document.getElementById('slot-2'),
-            presetSelect: document.getElementById('preset-select'),
-            flapSelect: document.getElementById('flap-select'),
-            paramName: document.getElementById('param-name'),
-            paramAoaSens: document.getElementById('param-aoa-sens'),
-            paramVs0: document.getElementById('param-vs0'),
-            paramVs1: document.getElementById('param-vs1'),
-            paramVfe: document.getElementById('param-vfe'),
-            paramVno: document.getElementById('param-vno'),
-            paramVne: document.getElementById('param-vne'),
-            paramVref: document.getElementById('param-vref')
+            valWindDir: document.getElementById('val-wind-dir'),
+            valDtk: document.getElementById('val-dtk'),
+            valXtk: document.getElementById('val-xtk')
         };
 
-        function syncAircraftUI() {
-            const ac = getAircraft();
-            els.paramName.value = ac.name;
-            els.paramAoaSens.value = Number(ac.aoaSens || 1).toFixed(2);
-            els.paramVs0.value = ac.vs0;
-            els.paramVs1.value = ac.vs1;
-            els.paramVfe.value = ac.vfe;
-            els.paramVno.value = ac.vno;
-            els.paramVne.value = ac.vne;
-            els.paramVref.value = ac.vref;
-            els.slot1.textContent = `1: ${slots[0].name}`;
-            els.slot2.textContent = `2: ${slots[1].name}`;
-            els.slot1.classList.toggle('active', activeSlot === 0);
-            els.slot2.classList.toggle('active', activeSlot === 1);
-            els.statusAircraft.textContent = ac.name;
-            const flapLabels = ['FLAP 0 (LISSE)', 'FLAP 1 (DÉCOLLAGE)', 'FLAP 2 (PLEIN VOLETS)'];
-            const shortFlap = ['LISSE', 'VOLETS 1', 'PLEIN VOLETS'];
-            els.statusFlap.textContent = flapLabels[flapStage] || 'FLAP 0';
-            els.valFlap.textContent = shortFlap[flapStage] || 'LISSE';
-            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(slots)); } catch (_) {}
+        let width = 800;
+        let height = 500;
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            width = rect.width;
+            height = rect.height;
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        function normAngle(deg) {
+            return ((deg % 360) + 360) % 360;
         }
 
-        function syncControls(updateSliders = true) {
-            const hdgDisp = Math.round(normAngle(target.hdg));
-            if (updateSliders) {
-                els.roll.value = target.roll;
-                els.pitch.value = target.pitch;
-                els.ias.value = target.ias;
-                els.alt.value = target.alt;
-                els.hdg.value = hdgDisp;
-                els.vsi.value = target.vsi;
-                els.windSpd.value = target.windSpdKmh;
-                els.aoaBase.value = target.aoaBase;
-            }
-            els.valRoll.textContent = `${target.roll >= 0 ? '+' : ''}${target.roll.toFixed(1)}°`;
+        function lerpAngle(curr, tgt, alpha) {
+            const diff = ((tgt - curr + 540) % 360) - 180;
+            return normAngle(curr + diff * alpha);
+        }
+
+        function setControlsOpen(open) {
+            controlsOpen = open;
+            els.controlsPanel.classList.toggle('hidden', !open);
+            els.btnToggleControls.textContent = open ? 'Masquer les réglages' : 'Afficher les réglages';
+        }
+
+        function syncControls() {
+            els.ctrlPitch.value = target.pitch;
+            els.ctrlRoll.value = target.roll;
+            els.ctrlSpeed.value = target.speedKmh;
+            els.ctrlAlt.value = target.altFt;
+            els.ctrlHdg.value = Math.round(normAngle(target.hdg));
+            els.ctrlWindSpd.value = target.windSpdKmh;
+            els.ctrlWindDir.value = Math.round(normAngle(target.windDir));
+            els.ctrlDtk.value = Math.round(normAngle(target.dtk));
+            els.ctrlXtk.value = target.xtk;
+
             els.valPitch.textContent = `${target.pitch >= 0 ? '+' : ''}${target.pitch.toFixed(1)}°`;
-            els.valIas.textContent = `${Math.round(target.ias)} KM/H`;
-            els.valAlt.textContent = `${Math.round(target.alt)} FT`;
-            els.valHdg.textContent = `${String(hdgDisp).padStart(3, '0')}°`;
-            els.valVsi.textContent = `${target.vsi >= 0 ? '+' : ''}${Math.round(target.vsi)} FT/M`;
-            els.valWindSpd.textContent = `${Math.round(target.windSpdKmh)} KM/H`;
-            els.valAoaBase.textContent = `${Math.round(target.aoaBase)}%`;
+            els.valRoll.textContent = `${target.roll >= 0 ? '+' : ''}${target.roll.toFixed(1)}°`;
+            els.valSpeed.textContent = `${Math.round(target.speedKmh)}`;
+            els.valAlt.textContent = `${Math.round(target.altFt)}`;
+            els.valHdg.textContent = `${String(Math.round(normAngle(target.hdg))).padStart(3, '0')}°`;
+            els.valWindSpd.textContent = `${Math.round(target.windSpdKmh)}`;
+            els.valWindDir.textContent = `${String(Math.round(normAngle(target.windDir))).padStart(3, '0')}°`;
+            els.valDtk.textContent = `${String(Math.round(normAngle(target.dtk))).padStart(3, '0')}°`;
+            els.valXtk.textContent = `${target.xtk >= 0 ? '+' : ''}${target.xtk.toFixed(1)}`;
         }
 
-        function setControlsOpen(isOpen) {
-            els.controlsBody.classList.toggle('collapsed', !isOpen);
-            els.controlsHeader.classList.toggle('collapsed', !isOpen);
-            els.btnToggle.classList.toggle('active', isOpen);
-            els.btnToggle.setAttribute('aria-expanded', String(isOpen));
-            els.btnToggle.textContent = isOpen ? 'Masquer les réglages' : 'Afficher les réglages';
+        function stopDemoIfActive() {
+            if (demoMode) {
+                demoMode = false;
+                els.btnDemo.textContent = 'Démo: OFF';
+                els.statusMode.textContent = sensorActive ? 'CAPTEURS' : 'MANUEL';
+            }
         }
-        // Masqué par défaut au chargement
-        setControlsOpen(false);
 
-        els.btnToggle.addEventListener('click', () => {
-            const currentlyOpen = !els.controlsBody.classList.contains('collapsed');
-            setControlsOpen(!currentlyOpen);
-        });
-
-        function setAircraftPanelOpen(isOpen) {
-            els.aircraftBody.classList.toggle('collapsed', !isOpen);
-            els.aircraftSlotButtons.classList.toggle('hidden', !isOpen);
-            els.btnToggleAircraft.classList.toggle('active', isOpen);
-            els.btnToggleAircraft.setAttribute('aria-expanded', String(isOpen));
-            els.btnToggleAircraft.textContent = isOpen ? 'Masquer réglages avion' : 'Afficher réglages avion';
-        }
-        // Masqué par défaut au chargement
-        setAircraftPanelOpen(false);
-
-        els.btnToggleAircraft.addEventListener('click', () => {
-            const currentlyOpen = !els.aircraftBody.classList.contains('collapsed');
-            setAircraftPanelOpen(!currentlyOpen);
-        });
-
-        els.btnLevel.addEventListener('click', () => {
-            demoMode = false;
-            els.btnDemo.classList.remove('active');
-            target.roll = 0;
+        // Événements UI
+        els.btnToggleControls.addEventListener('click', () => setControlsOpen(!controlsOpen));
+        els.btnCenter.addEventListener('click', () => {
+            stopDemoIfActive();
             target.pitch = 0;
-            target.vsi = 0;
-            syncControls(true);
+            target.roll = 0;
+            syncControls();
         });
-
         els.btnDemo.addEventListener('click', () => {
             demoMode = !demoMode;
-            els.btnDemo.classList.toggle('active', demoMode);
+            els.btnDemo.textContent = demoMode ? 'Démo: ON' : 'Démo: OFF';
+            els.statusMode.textContent = demoMode ? 'DÉMO' : (sensorActive ? 'CAPTEURS' : 'MANUEL');
+        });
+        els.btnRouteToggle.addEventListener('click', () => {
+            target.routeActive = !target.routeActive;
+            els.btnRouteToggle.textContent = target.routeActive ? 'Route: ON' : 'Route: OFF';
+            els.btnRouteToggle.className = target.routeActive
+                ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-fuchsia-600/30 border border-fuchsia-400 text-fuchsia-200'
+                : 'px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 border border-slate-600 text-slate-300';
         });
 
-        els.btnResetAoa.addEventListener('click', () => {
-            target.aoaBase = 28;
-            syncControls(true);
-        });
+        // Capteurs téléphone (DeviceOrientationEvent)
+        function onDeviceOrientation(e) {
+            if (!sensorActive || e.beta === null || e.gamma === null) return;
+            lastSensor.pitch = e.beta;
+            lastSensor.roll = e.gamma;
+            target.pitch = Math.max(-25, Math.min(25, (e.beta - sensorZero.pitch) * 0.6));
+            target.roll = Math.max(-60, Math.min(60, (e.gamma - sensorZero.roll) * 0.9));
+            syncControls();
+        }
 
-        ['roll', 'pitch', 'ias', 'alt', 'hdg', 'vsi', 'aoaBase'].forEach((k) => {
-            els[k].addEventListener('input', (e) => {
-                demoMode = false;
-                els.btnDemo.classList.remove('active');
-                target[k] = parseFloat(e.target.value);
-                if (k === 'pitch') {
-                    target.vsi = Math.round(target.pitch * 110);
-                }
-                syncControls(false);
-            });
-        });
-
-        els.windSpd.addEventListener('input', (e) => {
-            target.windSpdKmh = parseFloat(e.target.value);
-            syncControls(false);
-        });
-
-        els.slot1.addEventListener('click', () => { activeSlot = 0; syncAircraftUI(); });
-        els.slot2.addEventListener('click', () => { activeSlot = 1; syncAircraftUI(); });
-        els.flapSelect.addEventListener('change', (e) => {
-            flapStage = parseInt(e.target.value, 10) || 0;
-            syncAircraftUI();
-        });
-        els.presetSelect.addEventListener('change', (e) => {
-            const preset = AIRCRAFT_PRESETS[e.target.value];
-            if (preset) {
-                slots[activeSlot] = { ...preset };
-                target.ias = preset.vref;
-                syncAircraftUI();
-                syncControls(true);
+        async function toggleSensors() {
+            if (sensorActive) {
+                sensorActive = false;
+                window.removeEventListener('deviceorientation', onDeviceOrientation);
+                els.btnSensor.textContent = 'Capteurs: OFF';
+                els.statusMode.textContent = demoMode ? 'DÉMO' : 'MANUEL';
+                return;
             }
+            try {
+                if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                    const perm = await DeviceOrientationEvent.requestPermission();
+                    if (perm !== 'granted') throw new Error('Permission refusée');
+                }
+                window.addEventListener('deviceorientation', onDeviceOrientation);
+                sensorActive = true;
+                stopDemoIfActive();
+                els.btnSensor.textContent = 'Capteurs: ON';
+                els.statusMode.textContent = 'CAPTEURS';
+                els.sensorMsg.classList.add('hidden');
+            } catch (err) {
+                els.sensorMsg.textContent = 'Capteurs indisponibles ou permission refusée.';
+                els.sensorMsg.classList.remove('hidden');
+                setControlsOpen(true);
+            }
+        }
+
+        els.btnSensor.addEventListener('click', toggleSensors);
+        els.btnSensorZero.addEventListener('click', () => {
+            sensorZero.pitch = lastSensor.pitch;
+            sensorZero.roll = lastSensor.roll;
         });
 
-        function bindParam(inputEl, key, isFloat = false) {
-            inputEl.addEventListener('input', () => {
-                const ac = getAircraft();
-                if (key === 'name') {
-                    ac.name = (inputEl.value || 'APPAREIL').toUpperCase().slice(0, 18);
-                } else {
-                    const val = isFloat ? parseFloat(inputEl.value) : parseInt(inputEl.value, 10);
-                    if (!Number.isNaN(val)) ac[key] = val;
-                }
-                syncAircraftUI();
-            });
-        }
-        bindParam(els.paramName, 'name');
-        bindParam(els.paramAoaSens, 'aoaSens', true);
-        bindParam(els.paramVs0, 'vs0');
-        bindParam(els.paramVs1, 'vs1');
-        bindParam(els.paramVfe, 'vfe');
-        bindParam(els.paramVno, 'vno');
-        bindParam(els.paramVne, 'vne');
-        bindParam(els.paramVref, 'vref');
+        els.ctrlPitch.addEventListener('input', (e) => { stopDemoIfActive(); target.pitch = parseFloat(e.target.value); syncControls(); });
+        els.ctrlRoll.addEventListener('input', (e) => { stopDemoIfActive(); target.roll = parseFloat(e.target.value); syncControls(); });
+        els.ctrlSpeed.addEventListener('input', (e) => { stopDemoIfActive(); target.speedKmh = parseFloat(e.target.value); syncControls(); });
+        els.ctrlAlt.addEventListener('input', (e) => { stopDemoIfActive(); target.altFt = parseFloat(e.target.value); syncControls(); });
+        els.ctrlHdg.addEventListener('input', (e) => { stopDemoIfActive(); target.hdg = parseFloat(e.target.value); syncControls(); });
+        els.ctrlWindSpd.addEventListener('input', (e) => { target.windSpdKmh = parseFloat(e.target.value); syncControls(); });
+        els.ctrlWindDir.addEventListener('input', (e) => { target.windDir = parseFloat(e.target.value); syncControls(); });
+        els.ctrlDtk.addEventListener('input', (e) => { target.dtk = parseFloat(e.target.value); syncControls(); });
+        els.ctrlXtk.addEventListener('input', (e) => { target.xtk = parseFloat(e.target.value); syncControls(); });
 
-        let pfdW = 900, pfdH = 520, hsiW = 900, hsiH = 126;
-        function resize() {
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const pRect = pfdCanvas.parentElement.getBoundingClientRect();
-            pfdW = Math.max(320, pRect.width);
-            pfdH = Math.max(260, pRect.height);
-            pfdCanvas.width = Math.round(pfdW * dpr);
-            pfdCanvas.height = Math.round(pfdH * dpr);
-            pfdCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        // Dessin de l'horizon artificiel + sol synthétique défilant
+        function drawAttitudeAndTerrain(cx, cy, pxPerDeg) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(-state.roll * Math.PI / 180);
 
-            const hRect = hsiCanvas.parentElement.getBoundingClientRect();
-            hsiW = Math.max(320, hRect.width - 28);
-            hsiH = 256;
-            hsiCanvas.width = Math.round(hsiW * dpr);
-            hsiCanvas.height = Math.round(hsiH * dpr);
-            hsiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        }
-        window.addEventListener('resize', resize);
-
-        function drawSyntheticVision(cx, cy, pxPerDeg) {
-            pfdCtx.save();
-            pfdCtx.translate(cx, cy);
-            pfdCtx.rotate((-state.roll * Math.PI) / 180);
-
-            const pitchPx = state.pitch * pxPerDeg;
-            const diag = Math.hypot(pfdW, pfdH) * 1.3;
+            const pitchY = state.pitch * pxPerDeg;
+            const diag = Math.hypot(width, height);
 
             // Ciel
-            const sky = pfdCtx.createLinearGradient(0, -diag, 0, pitchPx);
-            sky.addColorStop(0, '#061d40');
-            sky.addColorStop(0.68, '#175fb8');
-            sky.addColorStop(1, '#7ab8f0');
-            pfdCtx.fillStyle = sky;
-            pfdCtx.fillRect(-diag, -diag + pitchPx, diag * 2, diag);
+            const skyGrad = ctx.createLinearGradient(0, -diag, 0, pitchY);
+            skyGrad.addColorStop(0, '#0b3d91');
+            skyGrad.addColorStop(1, '#5fa8e8');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(-diag, -diag + pitchY, diag * 2, diag);
 
-            // Nuages lointains 360° (SANS montagnes)
-            const hdgCloudOffset = ((normAngle(state.hdg) / 360) * 1440) % 1440;
-            pfdCtx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-            for (let i = -4; i <= 4; i++) {
-                const bx = i * 240 - hdgCloudOffset;
-                pfdCtx.beginPath();
-                pfdCtx.ellipse(bx, pitchPx - 46, 78, 12, 0, 0, Math.PI * 2);
-                pfdCtx.fill();
-                pfdCtx.beginPath();
-                pfdCtx.ellipse(bx + 36, pitchPx - 38, 52, 8, 0, 0, Math.PI * 2);
-                pfdCtx.fill();
+            // Sol synthétique
+            const gndGrad = ctx.createLinearGradient(0, pitchY, 0, diag);
+            gndGrad.addColorStop(0, '#6c7c3b');
+            gndGrad.addColorStop(0.35, '#4b5a2b');
+            gndGrad.addColorStop(1, '#232c14');
+            ctx.fillStyle = gndGrad;
+            ctx.fillRect(-diag, pitchY, diag * 2, diag);
+
+            // Grille perspective défilante
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.lineWidth = 1;
+            const rows = 9;
+            for (let i = 0; i < rows; i++) {
+                const t = ((i + groundScroll) % rows) / rows;
+                const y = pitchY + Math.pow(t, 2.1) * (diag * 0.65);
+                ctx.beginPath();
+                ctx.moveTo(-diag, y);
+                ctx.lineTo(diag, y);
+                ctx.stroke();
+            }
+            for (let k = -6; k <= 6; k++) {
+                ctx.beginPath();
+                ctx.moveTo(k * 18, pitchY);
+                ctx.lineTo(k * 165, pitchY + diag * 0.65);
+                ctx.stroke();
             }
 
-            // Sol plat Synthetic Vision plus riche (tons naturels en couches)
-            const gnd = pfdCtx.createLinearGradient(0, pitchPx, 0, diag);
-            gnd.addColorStop(0, '#7c6a43');
-            gnd.addColorStop(0.14, '#5a6334');
-            gnd.addColorStop(0.42, '#354f2b');
-            gnd.addColorStop(0.75, '#1f3620');
-            gnd.addColorStop(1, '#102016');
-            pfdCtx.fillStyle = gnd;
-            pfdCtx.fillRect(-diag, pitchPx, diag * 2, diag);
-
-            // Parcelles / champs agricoles en perspective (sans montagnes)
-            const hdgShift = ((normAngle(state.hdg) % 15) / 15) * 90;
-            const fieldScroll = terrainScroll % 1;
-            const fieldColors = [
-                'rgba(104, 126, 62, 0.34)',
-                'rgba(148, 124, 68, 0.28)',
-                'rgba(62, 98, 54, 0.32)',
-                'rgba(116, 102, 58, 0.25)'
-            ];
-            for (let row = 0; row < 10; row++) {
-                const t0 = Math.pow((row + fieldScroll * 0.6) / 10, 1.72);
-                const t1 = Math.pow((row + 1 + fieldScroll * 0.6) / 10, 1.72);
-                const y0 = pitchPx + t0 * diag * 0.85;
-                const y1 = pitchPx + t1 * diag * 0.85;
-                const spread0 = 28 + t0 * 145;
-                const spread1 = 28 + t1 * 145;
-                for (let col = -9; col <= 8; col++) {
-                    const colorIdx = ((row * 5 + col + 20) % fieldColors.length + fieldColors.length) % fieldColors.length;
-                    pfdCtx.fillStyle = fieldColors[colorIdx];
-                    const x0L = col * spread0 - hdgShift * (0.2 + t0 * 0.8);
-                    const x0R = (col + 1) * spread0 - hdgShift * (0.2 + t0 * 0.8);
-                    const x1L = col * spread1 - hdgShift * (0.2 + t1 * 0.8);
-                    const x1R = (col + 1) * spread1 - hdgShift * (0.2 + t1 * 0.8);
-                    pfdCtx.beginPath();
-                    pfdCtx.moveTo(x0L, y0);
-                    pfdCtx.lineTo(x0R, y0);
-                    pfdCtx.lineTo(x1R, y1);
-                    pfdCtx.lineTo(x1L, y1);
-                    pfdCtx.closePath();
-                    pfdCtx.fill();
-                }
-            }
-
-            // Rivière sinueuse avec berges souples ancrée au cap
-            const riverShift = ((normAngle(state.hdg) - 180) / 180) * 260;
-            pfdCtx.lineCap = 'round';
-            // Berges claires / sableuses
-            pfdCtx.strokeStyle = 'rgba(182, 160, 114, 0.45)';
-            pfdCtx.lineWidth = 26;
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(riverShift - 40, pitchPx + 4);
-            pfdCtx.bezierCurveTo(riverShift + 70, pitchPx + 110, riverShift - 90, pitchPx + 220, riverShift + 55, diag);
-            pfdCtx.stroke();
-            // Eau profonde
-            pfdCtx.strokeStyle = 'rgba(28, 126, 198, 0.78)';
-            pfdCtx.lineWidth = 14;
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(riverShift - 40, pitchPx + 4);
-            pfdCtx.bezierCurveTo(riverShift + 70, pitchPx + 110, riverShift - 90, pitchPx + 220, riverShift + 55, diag);
-            pfdCtx.stroke();
-            // Reflet clair central
-            pfdCtx.strokeStyle = 'rgba(125, 211, 252, 0.38)';
-            pfdCtx.lineWidth = 4;
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(riverShift - 39, pitchPx + 6);
-            pfdCtx.bezierCurveTo(riverShift + 71, pitchPx + 112, riverShift - 89, pitchPx + 222, riverShift + 56, diag);
-            pfdCtx.stroke();
-
-            // Grille de perspective 360° à fondu progressif
-            const scroll = fieldScroll * 44;
-            for (let r = 1; r <= 12; r++) {
-                const depth = r / 12;
-                const y = pitchPx + Math.pow(depth, 1.75) * diag * 0.85 + scroll * (r / 14);
-                pfdCtx.strokeStyle = `rgba(187, 247, 208, ${(0.06 + depth * 0.2).toFixed(3)})`;
-                pfdCtx.lineWidth = 0.8 + depth * 0.5;
-                pfdCtx.beginPath();
-                pfdCtx.moveTo(-diag, y);
-                pfdCtx.lineTo(diag, y);
-                pfdCtx.stroke();
-            }
-            for (let i = -14; i <= 14; i++) {
-                pfdCtx.strokeStyle = 'rgba(187, 247, 208, 0.16)';
-                pfdCtx.lineWidth = 1;
-                pfdCtx.beginPath();
-                pfdCtx.moveTo(i * 35 - hdgShift * 0.25, pitchPx);
-                pfdCtx.lineTo(i * 165 - hdgShift, diag);
-                pfdCtx.stroke();
-            }
-
-            // Brume atmosphérique douce sur l'horizon
-            const haze = pfdCtx.createLinearGradient(0, pitchPx - 28, 0, pitchPx + 36);
-            haze.addColorStop(0, 'rgba(186, 230, 253, 0)');
-            haze.addColorStop(0.5, 'rgba(224, 242, 254, 0.42)');
-            haze.addColorStop(1, 'rgba(124, 106, 67, 0)');
-            pfdCtx.fillStyle = haze;
-            pfdCtx.fillRect(-diag, pitchPx - 28, diag * 2, 64);
-
-            // Ligne d'horizon + repères N / E / S / O
-            pfdCtx.strokeStyle = '#ffffff';
-            pfdCtx.lineWidth = 2.2;
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(-diag, pitchPx);
-            pfdCtx.lineTo(diag, pitchPx);
-            pfdCtx.stroke();
-
-            const pxPerHdg = 5.4;
-            pfdCtx.font = '700 13px "Roboto Mono", monospace';
-            pfdCtx.textAlign = 'center';
-            for (let d = -90; d <= 90; d += 15) {
-                const deg = normAngle(Math.round(state.hdg / 15) * 15 + d);
-                const x = (deg - state.hdg) * pxPerHdg;
-                if (Math.abs(x) > diag * 0.65) continue;
-                const card = { 0: 'N', 90: 'E', 180: 'S', 270: 'O' }[deg];
-                if (card || deg % 30 === 0) {
-                    pfdCtx.fillStyle = card ? '#38bdf8' : 'rgba(255,255,255,0.78)';
-                    pfdCtx.fillText(card || String(deg).padStart(3, '0'), x, pitchPx - 14);
-                }
-            }
+            // Ligne d'horizon
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-diag, pitchY);
+            ctx.lineTo(diag, pitchY);
+            ctx.stroke();
 
             // Échelle de tangage
-            pfdCtx.strokeStyle = 'rgba(255,255,255,0.88)';
-            pfdCtx.lineWidth = 1.6;
-            pfdCtx.font = '600 12px "Roboto Mono", monospace';
-            for (let p = -20; p <= 20; p += 5) {
-                if (p === 0) continue;
-                const y = pitchPx - p * pxPerDeg;
-                const w = p % 10 === 0 ? 78 : 42;
-                pfdCtx.beginPath();
-                pfdCtx.moveTo(-w, y);
-                pfdCtx.lineTo(w, y);
-                pfdCtx.stroke();
-                if (p % 10 === 0) {
-                    pfdCtx.fillStyle = '#fff';
-                    pfdCtx.fillText(String(Math.abs(p)), -w - 18, y + 4);
-                    pfdCtx.fillText(String(Math.abs(p)), w + 18, y + 4);
+            ctx.font = '700 12px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (let deg = -20; deg <= 20; deg += 5) {
+                if (deg === 0) continue;
+                const y = pitchY - deg * pxPerDeg;
+                if (Math.abs(y) > height * 0.34) continue;
+                const half = deg % 10 === 0 ? 46 : 24;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                if (deg > 0) {
+                    ctx.moveTo(-half, y); ctx.lineTo(-10, y);
+                    ctx.moveTo(10, y); ctx.lineTo(half, y);
+                } else {
+                    ctx.moveTo(-half, y); ctx.lineTo(-12, y);
+                    ctx.moveTo(12, y); ctx.lineTo(half, y);
                 }
+                ctx.stroke();
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(String(Math.abs(deg)), -half - 16, y);
+                ctx.fillText(String(Math.abs(deg)), half + 16, y);
             }
-            pfdCtx.restore();
+
+            ctx.restore();
         }
 
-        function drawRollArcAndFPV(cx, cy, pxPerDeg) {
-            const r = Math.min(pfdW, pfdH) * 0.34;
-            pfdCtx.save();
-            pfdCtx.translate(cx, cy);
-            pfdCtx.strokeStyle = 'rgba(255,255,255,0.72)';
-            pfdCtx.lineWidth = 2;
-            pfdCtx.beginPath();
-            pfdCtx.arc(0, 0, r, (-150 * Math.PI) / 180, (-30 * Math.PI) / 180);
-            pfdCtx.stroke();
+        // Arc de roulis
+        function drawBankArc(cx, cy, r) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(0, 0, r, (-150 * Math.PI) / 180, (-30 * Math.PI) / 180);
+            ctx.stroke();
 
-            [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60].forEach((a) => {
-                const rad = ((a - 90) * Math.PI) / 180;
-                const len = a % 30 === 0 ? 12 : 7;
-                pfdCtx.beginPath();
-                pfdCtx.moveTo(Math.cos(rad) * r, Math.sin(rad) * r);
-                pfdCtx.lineTo(Math.cos(rad) * (r - len), Math.sin(rad) * (r - len));
-                pfdCtx.stroke();
+            [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60].forEach(ang => {
+                ctx.save();
+                ctx.rotate((ang * Math.PI) / 180);
+                if (ang === 0) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.moveTo(0, -r);
+                    ctx.lineTo(-6, -r - 10);
+                    ctx.lineTo(6, -r - 10);
+                    ctx.closePath();
+                    ctx.fill();
+                } else {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = Math.abs(ang) % 30 === 0 ? 2 : 1.4;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -r);
+                    ctx.lineTo(0, -r - (Math.abs(ang) % 30 === 0 ? 11 : 6));
+                    ctx.stroke();
+                }
+                ctx.restore();
             });
 
-            pfdCtx.rotate((-state.roll * Math.PI) / 180);
-            pfdCtx.fillStyle = '#facc15';
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(0, -r + 2);
-            pfdCtx.lineTo(-7, -r + 14);
-            pfdCtx.lineTo(7, -r + 14);
-            pfdCtx.closePath();
-            pfdCtx.fill();
-            pfdCtx.restore();
+            // Triangle jaune mobile
+            ctx.save();
+            ctx.rotate((-state.roll * Math.PI) / 180);
+            ctx.fillStyle = '#facc15';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, -r + 2);
+            ctx.lineTo(-6, -r + 12);
+            ctx.lineTo(6, -r + 12);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
 
-            // Maquette avion fixe
-            pfdCtx.save();
-            pfdCtx.translate(cx, cy);
-            pfdCtx.strokeStyle = '#facc15';
-            pfdCtx.lineWidth = 3;
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(-48, 0); pfdCtx.lineTo(-16, 0); pfdCtx.lineTo(-16, 10);
-            pfdCtx.moveTo(48, 0); pfdCtx.lineTo(16, 0); pfdCtx.lineTo(16, 10);
-            pfdCtx.stroke();
-            pfdCtx.restore();
-
-            // Vecteur trajectoire (FPV) magenta
-            const fpaDeg = (Math.atan2(state.vsi / 60, Math.max(state.ias * 0.2777, 18)) * 180) / Math.PI;
-            const bx = cx + state.slip * 28;
-            const by = cy + (state.pitch - fpaDeg) * pxPerDeg;
-            pfdCtx.save();
-            pfdCtx.strokeStyle = '#e879f9';
-            pfdCtx.lineWidth = 2.4;
-            pfdCtx.beginPath();
-            pfdCtx.arc(bx, by, 10, 0, Math.PI * 2);
-            pfdCtx.moveTo(bx - 22, by); pfdCtx.lineTo(bx - 10, by);
-            pfdCtx.moveTo(bx + 10, by); pfdCtx.lineTo(bx + 22, by);
-            pfdCtx.moveTo(bx, by - 10); pfdCtx.lineTo(bx, by - 20);
-            pfdCtx.stroke();
-            pfdCtx.restore();
+            ctx.restore();
         }
 
-        function drawAirspeedTape(x, y, w, h) {
-            const ac = getAircraft();
-            pfdCtx.save();
-            pfdCtx.beginPath();
-            pfdCtx.rect(x, y, w, h);
-            pfdCtx.clip();
-            pfdCtx.fillStyle = 'rgba(10, 15, 25, 0.8)';
-            pfdCtx.fillRect(x, y, w, h);
-            pfdCtx.strokeStyle = 'rgba(255,255,255,0.4)';
-            pfdCtx.strokeRect(x, y, w, h);
+        // Maquette avion fixe
+        function drawFlightPathSymbol(cx, cy) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.strokeStyle = '#000000';
+            ctx.fillStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+
+            ctx.fillRect(-58, -3, 30, 6);
+            ctx.strokeRect(-58, -3, 30, 6);
+            ctx.fillRect(28, -3, 30, 6);
+            ctx.strokeRect(28, -3, 30, 6);
+            ctx.fillRect(-3.5, -3.5, 7, 7);
+            ctx.strokeRect(-3.5, -3.5, 7, 7);
+            ctx.restore();
+        }
+
+        // Bandeau vitesse gauche (km/h)
+        function drawSpeedTape(x, y, w, h) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x, y, w, h);
+            ctx.clip();
+            ctx.fillStyle = 'rgba(10, 18, 30, 0.72)';
+            ctx.fillRect(x, y, w, h);
 
             const cy = y + h / 2;
-            const pxPerKmh = h / 140;
-            const drawArc = (minK, maxK, col, ox, bw) => {
-                const yTop = cy + (state.ias - maxK) * pxPerKmh;
-                const yBot = cy + (state.ias - minK) * pxPerKmh;
-                pfdCtx.fillStyle = col;
-                pfdCtx.fillRect(x + w - ox, yTop, bw, Math.max(0, yBot - yTop));
-            };
-            drawArc(ac.vs0, ac.vfe, 'rgba(255,255,255,0.88)', 12, 4);
-            drawArc(ac.vs1, ac.vno, 'rgba(34,197,94,0.9)', 6, 6);
-            drawArc(ac.vno, ac.vne, 'rgba(250,204,21,0.92)', 6, 6);
-            drawArc(ac.vne, ac.vne + 240, 'rgba(239,68,68,0.95)', 6, 6);
-            drawArc(0, state.vsDyn, 'rgba(239,68,68,0.96)', 12, 6);
+            const pxPerKmh = h / 90;
+            const start = Math.floor((state.speedKmh - 55) / 10) * 10;
+            const end = Math.ceil((state.speedKmh + 55) / 10) * 10;
 
-            pfdCtx.font = '600 12px "Roboto Mono", monospace';
-            pfdCtx.textAlign = 'right';
-            pfdCtx.textBaseline = 'middle';
-            for (let k = Math.floor((state.ias - 80) / 10) * 10; k <= state.ias + 80; k += 10) {
-                if (k < 0) continue;
-                const ty = cy + (state.ias - k) * pxPerKmh;
-                const maj = k % 20 === 0;
-                pfdCtx.strokeStyle = '#fff';
-                pfdCtx.beginPath();
-                pfdCtx.moveTo(x + w - 12, ty);
-                pfdCtx.lineTo(x + w - (maj ? 22 : 16), ty);
-                pfdCtx.stroke();
-                if (maj) {
-                    pfdCtx.fillStyle = '#fff';
-                    pfdCtx.fillText(String(k), x + w - 25, ty);
+            ctx.font = '600 12px "JetBrains Mono", monospace';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            for (let v = start; v <= end; v += 5) {
+                if (v < 0) continue;
+                const ty = cy + (state.speedKmh - v) * pxPerKmh;
+                const major = v % 10 === 0;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = major ? 1.8 : 1;
+                ctx.beginPath();
+                ctx.moveTo(x + w, ty);
+                ctx.lineTo(x + w - (major ? 12 : 7), ty);
+                ctx.stroke();
+                if (major && v % 20 === 0) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(String(v), x + w - 16, ty);
                 }
             }
-            pfdCtx.restore();
+            ctx.restore();
 
-            pfdCtx.fillStyle = '#020617';
-            pfdCtx.strokeStyle = '#38bdf8';
-            pfdCtx.lineWidth = 2;
-            pfdCtx.fillRect(x - 2, y + h / 2 - 20, w - 8, 40);
-            pfdCtx.strokeRect(x - 2, y + h / 2 - 20, w - 8, 40);
-            pfdCtx.fillStyle = '#34d399';
-            pfdCtx.font = '700 15px "Roboto Mono", monospace';
-            pfdCtx.textAlign = 'center';
-            pfdCtx.textBaseline = 'middle';
-            pfdCtx.fillText(String(Math.round(state.ias)), x + (w - 10) / 2, y + h / 2 + 1);
+            ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(x, y, w, h);
+
+            // Boîte vitesse actuelle
+            const cyBox = y + h / 2;
+            ctx.save();
+            ctx.fillStyle = '#000000';
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2;
+            ctx.fillRect(x + 2, cyBox - 16, w - 10, 32);
+            ctx.strokeRect(x + 2, cyBox - 16, w - 10, 32);
+            ctx.fillStyle = '#22d3ee';
+            ctx.font = '700 16px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(Math.round(state.speedKmh)), x + (w - 8) / 2, cyBox + 1);
+            ctx.fillStyle = '#22d3ee';
+            ctx.font = '700 10px "JetBrains Mono", monospace';
+            ctx.fillText('KPH', x + w / 2, y - 9);
+            ctx.restore();
         }
 
-        function drawAltitudeAndVSITapes(x, y, w, h) {
-            // Altitude tape
-            pfdCtx.save();
-            pfdCtx.beginPath();
-            pfdCtx.rect(x, y, w, h);
-            pfdCtx.clip();
-            pfdCtx.fillStyle = 'rgba(10, 15, 25, 0.8)';
-            pfdCtx.fillRect(x, y, w, h);
-            pfdCtx.strokeStyle = 'rgba(255,255,255,0.4)';
-            pfdCtx.strokeRect(x, y, w, h);
+        // Bandeau altitude droite (ft)
+        function drawAltitudeTape(x, y, w, h) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x, y, w, h);
+            ctx.clip();
+            ctx.fillStyle = 'rgba(10, 18, 30, 0.72)';
+            ctx.fillRect(x, y, w, h);
 
             const cy = y + h / 2;
-            const pxPerFt = h / 900;
-            pfdCtx.font = '600 12px "Roboto Mono", monospace';
-            pfdCtx.textAlign = 'left';
-            pfdCtx.textBaseline = 'middle';
-            for (let a = Math.floor((state.alt - 500) / 100) * 100; a <= state.alt + 500; a += 100) {
+            const pxPerFt = h / 700;
+            const start = Math.floor((state.altFt - 400) / 100) * 100;
+            const end = Math.ceil((state.altFt + 400) / 100) * 100;
+
+            ctx.font = '600 12px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            for (let a = start; a <= end; a += 50) {
                 if (a < 0) continue;
-                const ty = cy + (state.alt - a) * pxPerFt;
-                pfdCtx.strokeStyle = '#fff';
-                pfdCtx.beginPath();
-                pfdCtx.moveTo(x + 8, ty);
-                pfdCtx.lineTo(x + 18, ty);
-                pfdCtx.stroke();
-                pfdCtx.fillStyle = '#fff';
-                pfdCtx.fillText(String(a), x + 22, ty);
-            }
-            pfdCtx.restore();
-
-            pfdCtx.fillStyle = '#020617';
-            pfdCtx.strokeStyle = '#38bdf8';
-            pfdCtx.lineWidth = 2;
-            pfdCtx.fillRect(x + 10, y + h / 2 - 20, w - 8, 40);
-            pfdCtx.strokeRect(x + 10, y + h / 2 - 20, w - 8, 40);
-            pfdCtx.fillStyle = '#34d399';
-            pfdCtx.font = '700 14px "Roboto Mono", monospace';
-            pfdCtx.textAlign = 'center';
-            pfdCtx.textBaseline = 'middle';
-            pfdCtx.fillText(String(Math.round(state.alt)), x + 10 + (w - 8) / 2, y + h / 2 + 1);
-
-            // VSI tape à droite de l'altitude
-            const vsiX = x + w + 8;
-            const vsiW = 24;
-            const vsiH = h * 0.72;
-            const vsiY = y + (h - vsiH) / 2;
-            const vsiCy = vsiY + vsiH / 2;
-            pfdCtx.save();
-            pfdCtx.fillStyle = 'rgba(10, 15, 25, 0.78)';
-            pfdCtx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-            pfdCtx.fillRect(vsiX, vsiY, vsiW, vsiH);
-            pfdCtx.strokeRect(vsiX, vsiY, vsiW, vsiH);
-
-            // Ligne zéro
-            pfdCtx.strokeStyle = '#ffffff';
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(vsiX, vsiCy);
-            pfdCtx.lineTo(vsiX + vsiW, vsiCy);
-            pfdCtx.stroke();
-
-            // Barre VSI
-            const clampedVsi = Math.max(-2000, Math.min(2000, state.vsi));
-            const barH = (clampedVsi / 2000) * (vsiH / 2 - 6);
-            pfdCtx.fillStyle = clampedVsi >= 0 ? '#34d399' : '#38bdf8';
-            if (barH >= 0) {
-                pfdCtx.fillRect(vsiX + 5, vsiCy - barH, vsiW - 10, barH);
-            } else {
-                pfdCtx.fillRect(vsiX + 5, vsiCy, vsiW - 10, -barH);
-            }
-            pfdCtx.restore();
-        }
-
-        // Jauge AoA par SEGMENTS (vert -> ambre -> rouge) avec repère cyan de base
-        function drawSegmentedAoAGauge(x, y, w, h) {
-            const totalSegs = 12;
-            const padTop = 20;
-            const padBot = 20;
-            const innerH = h - padTop - padBot;
-            const gap = 3;
-            const segH = (innerH - gap * (totalSegs - 1)) / totalSegs;
-            const pct = Math.max(0, Math.min(100, state.aoaEff));
-            const litSegs = Math.round((pct / 100) * totalSegs);
-
-            pfdCtx.save();
-            pfdCtx.fillStyle = 'rgba(10, 15, 25, 0.90)';
-            pfdCtx.strokeStyle = pct >= 78 ? '#ef4444' : 'rgba(148, 163, 184, 0.55)';
-            pfdCtx.lineWidth = pct >= 78 ? 2.4 : 1.5;
-            pfdCtx.fillRect(x, y, w, h);
-            pfdCtx.strokeRect(x, y, w, h);
-
-            for (let i = 0; i < totalSegs; i++) {
-                const segBottom = y + h - padBot - i * (segH + gap);
-                const segY = segBottom - segH;
-                const isLit = i < litSegs;
-                let color = '#1e293b';
-                if (isLit) {
-                    if (i < 6) color = '#22c55e';      // Vert
-                    else if (i < 9) color = '#f59e0b'; // Ambre
-                    else color = '#ef4444';            // Rouge
+                const ty = cy + (state.altFt - a) * pxPerFt;
+                const major = a % 100 === 0;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = major ? 1.8 : 1;
+                ctx.beginPath();
+                ctx.moveTo(x, ty);
+                ctx.lineTo(x + (major ? 12 : 7), ty);
+                ctx.stroke();
+                if (major) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(String(a), x + 16, ty);
                 }
-                pfdCtx.fillStyle = color;
-                pfdCtx.fillRect(x + 6, segY, w - 12, segH);
-                pfdCtx.strokeStyle = isLit ? 'rgba(255,255,255,0.3)' : 'rgba(148,163,184,0.18)';
-                pfdCtx.lineWidth = 0.8;
-                pfdCtx.strokeRect(x + 6, segY, w - 12, segH);
             }
+            ctx.restore();
 
-            // Repère cyan pour l'AoA de base
-            const baseRatio = Math.max(0, Math.min(1, state.aoaBase / 100));
-            const baseY = y + h - padBot - baseRatio * innerH;
-            pfdCtx.strokeStyle = '#38bdf8';
-            pfdCtx.lineWidth = 2.4;
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(x + 1, baseY);
-            pfdCtx.lineTo(x + w - 1, baseY);
-            pfdCtx.stroke();
+            ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(x, y, w, h);
 
-            // En-tête & valeur numérique %
-            pfdCtx.fillStyle = pct >= 78 ? '#fca5a5' : '#e2e8f0';
-            pfdCtx.font = '700 10px "Roboto Mono", monospace';
-            pfdCtx.textAlign = 'center';
-            pfdCtx.fillText(pct >= 78 ? 'AoA!' : 'AOA', x + w / 2, y + 13);
-            pfdCtx.fillStyle = pct >= 78 ? '#ef4444' : '#38bdf8';
-            pfdCtx.fillText(`${Math.round(pct)}%`, x + w / 2, y + h - 6);
-            pfdCtx.restore();
+            const cyBox = y + h / 2;
+            ctx.save();
+            ctx.fillStyle = '#000000';
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2;
+            ctx.fillRect(x + 8, cyBox - 16, w - 10, 32);
+            ctx.strokeRect(x + 8, cyBox - 16, w - 10, 32);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '700 15px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(Math.round(state.altFt)), x + 8 + (w - 10) / 2, cyBox + 1);
+            ctx.fillStyle = '#22d3ee';
+            ctx.font = '700 10px "JetBrains Mono", monospace';
+            ctx.fillText('ALT FT', x + w / 2, y - 9);
+            ctx.restore();
         }
 
-        function drawHSI(turnRateDegSec) {
-            const cx = pfdW / 2;
-            const r = Math.min(pfdW * 0.19, pfdH * 0.26, 138);
-            const rcx = cx;
-            const rcy = pfdH - 8;
-            const boxW = 84;
-            const boxH = 36;
-            const boxX = cx - boxW / 2;
-            const boxY = Math.max(12, rcy - r - boxH - 8);
-            const trendDeg = turnRateDegSec * 6;
+        // Demi-rose HSI superposée directement sur le bas du PFD
+        function drawHSI(cx, cy, r) {
+            ctx.save();
+            ctx.translate(cx, cy);
 
-            pfdCtx.save();
-            // Découpe demi-cercle supérieur superposé sur la zone défilante
-            pfdCtx.beginPath();
-            pfdCtx.arc(rcx, rcy, r + 6, Math.PI, 0, false);
-            pfdCtx.lineTo(rcx + r + 6, pfdH);
-            pfdCtx.lineTo(rcx - r - 6, pfdH);
-            pfdCtx.closePath();
-            pfdCtx.clip();
+            // Fond circulaire translucide
+            ctx.beginPath();
+            ctx.arc(0, 0, r, Math.PI, 0, false);
+            ctx.arc(0, 0, r, 0, Math.PI, false);
+            ctx.fillStyle = 'rgba(8, 13, 22, 0.78)';
+            ctx.fill();
 
-            // Fond sombre translucide de la rose
-            pfdCtx.fillStyle = 'rgba(10, 15, 25, 0.72)';
-            pfdCtx.beginPath();
-            pfdCtx.arc(rcx, rcy, r, Math.PI, 0, false);
-            pfdCtx.closePath();
-            pfdCtx.fill();
+            // Couronne extérieure
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
 
-            // Couronne noire graduée au bord supérieur
-            pfdCtx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-            pfdCtx.lineWidth = 16;
-            pfdCtx.beginPath();
-            pfdCtx.arc(rcx, rcy, r - 8, Math.PI, 0, false);
-            pfdCtx.stroke();
+            // Graduations de cap + cardinaux N/E/S/W
+            const cardinal = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+            ctx.font = `700 ${Math.max(10, Math.round(r * 0.13))}px "JetBrains Mono", monospace`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
 
-            // Graduations fines et points cardinaux à l'intérieur
-            const cardMap = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
-            pfdCtx.textAlign = 'center';
-            pfdCtx.textBaseline = 'middle';
-            for (let rel = -95; rel <= 95; rel += 5) {
-                const rawDeg = Math.round(state.hdg / 5) * 5 + rel;
-                const deg = normAngle(rawDeg);
-                const diff = ((deg - state.hdg + 540) % 360) - 180;
-                if (Math.abs(diff) > 92) continue;
-
-                const ang = ((diff - 90) * Math.PI) / 180;
-                const cosA = Math.cos(ang);
-                const sinA = Math.sin(ang);
+            for (let deg = 0; deg < 360; deg += 5) {
+                const relRad = ((deg - state.hdg) * Math.PI) / 180 - Math.PI / 2;
                 const is30 = deg % 30 === 0;
                 const is10 = deg % 10 === 0;
-                const tickLen = is30 ? 13 : (is10 ? 9 : 5);
-
-                pfdCtx.strokeStyle = '#ffffff';
-                pfdCtx.lineWidth = is30 ? 2.2 : (is10 ? 1.5 : 1.0);
-                pfdCtx.beginPath();
-                pfdCtx.moveTo(rcx + cosA * r, rcy + sinA * r);
-                pfdCtx.lineTo(rcx + cosA * (r - tickLen), rcy + sinA * (r - tickLen));
-                pfdCtx.stroke();
+                const inner = r - (is30 ? 11 : is10 ? 8 : 5);
+                ctx.strokeStyle = is10 ? '#ffffff' : 'rgba(255,255,255,0.65)';
+                ctx.lineWidth = is30 ? 2 : 1.2;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(relRad) * r, Math.sin(relRad) * r);
+                ctx.lineTo(Math.cos(relRad) * inner, Math.sin(relRad) * inner);
+                ctx.stroke();
 
                 if (is30) {
-                    const lr = r - 28;
-                    const label = cardMap[deg] || String(deg / 10).padStart(2, '0');
-                    pfdCtx.font = cardMap[deg] ? '700 15px "Roboto Mono", monospace' : '600 12px "Roboto Mono", monospace';
-                    pfdCtx.fillStyle = cardMap[deg] ? '#ffffff' : '#e2e8f0';
-                    pfdCtx.fillText(label, rcx + cosA * lr, rcy + sinA * lr);
+                    const labelR = r - 23;
+                    const txt = cardinal[deg] || String(deg / 10);
+                    ctx.fillStyle = cardinal[deg] ? '#ffffff' : 'rgba(255,255,255,0.9)';
+                    ctx.fillText(txt, Math.cos(relRad) * labelR, Math.sin(relRad) * labelR);
                 }
             }
 
-            // Arc de tendance de virage 6s (magenta) sur le bord extérieur
-            if (Math.abs(trendDeg) > 0.5) {
-                const clampedTrend = Math.max(-90, Math.min(90, trendDeg));
+            // Arc de tendance de virage 6 s (magenta)
+            const turnRateDegPerSec = (state.roll / 20) * 3.0; // taux simplifié
+            const trendDeg = Math.max(-45, Math.min(45, turnRateDegPerSec * 6));
+            if (Math.abs(trendDeg) > 1.5) {
+                ctx.beginPath();
                 const startA = -Math.PI / 2;
-                const endA = ((clampedTrend - 90) * Math.PI) / 180;
-                pfdCtx.strokeStyle = '#e879f9';
-                pfdCtx.lineWidth = 4;
-                pfdCtx.beginPath();
-                pfdCtx.arc(rcx, rcy, r - 2, Math.min(startA, endA), Math.max(startA, endA), false);
-                pfdCtx.stroke();
+                const endA = startA + (trendDeg * Math.PI) / 180;
+                ctx.arc(0, 0, r + 4, startA, endA, trendDeg < 0);
+                ctx.strokeStyle = '#e879f9';
+                ctx.lineWidth = 4;
+                ctx.stroke();
             }
 
-            // Repère / aiguille de vent relative (cyan) si vent > 0
+            // Indicateur de vent relatif (flèche cyan)
             if (state.windSpdKmh > 0.5) {
-                const windRel = ((state.windDir - state.hdg + 540) % 360) - 180;
-                if (Math.abs(windRel) <= 92) {
-                    const wa = ((windRel - 90) * Math.PI) / 180;
-                    pfdCtx.save();
-                    pfdCtx.strokeStyle = '#38bdf8';
-                    pfdCtx.fillStyle = '#38bdf8';
-                    pfdCtx.lineWidth = 2.4;
-                    const wx1 = rcx + Math.cos(wa) * (r * 0.90);
-                    const wy1 = rcy + Math.sin(wa) * (r * 0.90);
-                    const wx2 = rcx + Math.cos(wa) * (r * 0.62);
-                    const wy2 = rcy + Math.sin(wa) * (r * 0.62);
-                    pfdCtx.beginPath();
-                    pfdCtx.moveTo(wx1, wy1);
-                    pfdCtx.lineTo(wx2, wy2);
-                    pfdCtx.stroke();
-                    // Petite tête de flèche vent
-                    const headAng = wa + Math.PI;
-                    pfdCtx.beginPath();
-                    pfdCtx.moveTo(wx2, wy2);
-                    pfdCtx.lineTo(wx2 + Math.cos(headAng - 0.35) * 8, wy2 + Math.sin(headAng - 0.35) * 8);
-                    pfdCtx.lineTo(wx2 + Math.cos(headAng + 0.35) * 8, wy2 + Math.sin(headAng + 0.35) * 8);
-                    pfdCtx.closePath();
-                    pfdCtx.fill();
-                    pfdCtx.restore();
-                }
+                const windRelRad = ((state.windDir + 180 - state.hdg) * Math.PI) / 180 - Math.PI / 2;
+                ctx.save();
+                ctx.rotate(windRelRad + Math.PI / 2);
+                ctx.strokeStyle = '#22d3ee';
+                ctx.fillStyle = '#22d3ee';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(0, r * 0.16);
+                ctx.lineTo(0, -r * 0.56);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, -r * 0.64);
+                ctx.lineTo(-5, -r * 0.50);
+                ctx.lineTo(5, -r * 0.50);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
             }
 
-            // Aiguille HSI stylisée (double-barre CDI + pointe flèche + queue)
-            const hsiNeedleOffset = Math.max(-28, Math.min(28, trendDeg * 0.35));
-            const hsiRad = ((hsiNeedleOffset - 90) * Math.PI) / 180;
-            const hsiCos = Math.cos(hsiRad);
-            const hsiSin = Math.sin(hsiRad);
-            const hsiPerpX = -hsiSin;
-            const hsiPerpY = hsiCos;
-            const needleTipR = r * 0.72;
-            const needleTailR = r * 0.44;
-            const tipX = rcx + hsiCos * needleTipR;
-            const tipY = rcy + hsiSin * needleTipR;
-            const tailX = rcx - hsiCos * needleTailR;
-            const tailY = rcy - hsiSin * needleTailR;
+            // Aiguille style HSI classique (type VOR/CRS vert de l'image de référence)
+            const dtkRelRad = ((state.dtk - state.hdg) * Math.PI) / 180;
+            ctx.save();
+            ctx.rotate(dtkRelRad);
 
-            pfdCtx.save();
-            // Ombre légère pour détacher l'aiguille sur la rose
-            pfdCtx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-            pfdCtx.shadowBlur = 6;
-            pfdCtx.strokeStyle = '#22d3ee';
-            pfdCtx.fillStyle = '#22d3ee';
-            pfdCtx.lineWidth = 3;
+            // Points d'écart latéral (échelle CDI blanche/cyan)
+            const dotSpacing = r * 0.16;
+            for (let i = -2; i <= 2; i++) {
+                if (i === 0) continue;
+                ctx.fillStyle = '#a5f3fc';
+                ctx.beginPath();
+                ctx.arc(i * dotSpacing, 0, Math.max(2, r * 0.025), 0, Math.PI * 2);
+                ctx.fill();
+            }
 
-            // Tige principale
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(tailX, tailY);
-            pfdCtx.lineTo(tipX, tipY);
-            pfdCtx.stroke();
+            // Pointe avant verte (tête de flèche + tige)
+            ctx.strokeStyle = '#22c55e';
+            ctx.fillStyle = '#22c55e';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, -r * 0.80);
+            ctx.lineTo(0, -r * 0.36);
+            ctx.stroke();
 
-            // Pointe de flèche
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(tipX, tipY);
-            pfdCtx.lineTo(tipX - hsiCos * 13 + hsiPerpX * 7, tipY - hsiSin * 13 + hsiPerpY * 7);
-            pfdCtx.lineTo(tipX - hsiCos * 13 - hsiPerpX * 7, tipY - hsiSin * 13 - hsiPerpY * 7);
-            pfdCtx.closePath();
-            pfdCtx.fill();
+            ctx.beginPath();
+            ctx.moveTo(0, -r * 0.94);
+            ctx.lineTo(-7, -r * 0.72);
+            ctx.lineTo(7, -r * 0.72);
+            ctx.closePath();
+            ctx.fill();
 
-            // Double barre d'empennage
-            const barBaseX = rcx - hsiCos * (needleTailR * 0.78);
-            const barBaseY = rcy - hsiSin * (needleTailR * 0.78);
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(barBaseX - hsiPerpX * 11, barBaseY - hsiPerpY * 11);
-            pfdCtx.lineTo(barBaseX + hsiPerpX * 11, barBaseY + hsiPerpY * 11);
-            pfdCtx.stroke();
+            // Queue / empennage vert
+            ctx.beginPath();
+            ctx.moveTo(0, r * 0.36);
+            ctx.lineTo(0, r * 0.82);
+            ctx.stroke();
 
-            // Bug de cap jaune/cyan sur le bord de la couronne (repère HDG)
-            const bugX = rcx + hsiCos * (r - 2);
-            const bugY = rcy + hsiSin * (r - 2);
-            pfdCtx.fillStyle = '#facc15';
-            pfdCtx.strokeStyle = '#090d16';
-            pfdCtx.lineWidth = 1.5;
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(bugX, bugY);
-            pfdCtx.lineTo(bugX - hsiCos * 11 + hsiPerpX * 6, bugY - hsiSin * 11 + hsiPerpY * 6);
-            pfdCtx.lineTo(bugX - hsiCos * 11 - hsiPerpX * 6, bugY - hsiSin * 11 - hsiPerpY * 6);
-            pfdCtx.closePath();
-            pfdCtx.fill();
-            pfdCtx.stroke();
-            pfdCtx.restore();
+            // Barre d'écart latéral CDI verte (décalée selon XTK si Route active)
+            const maxDev = dotSpacing * 2;
+            const xtkOffset = state.routeActive
+                ? (Math.max(-2, Math.min(2, state.xtk)) / 2) * maxDev
+                : 0;
+            ctx.strokeStyle = '#22c55e';
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.moveTo(xtkOffset, -r * 0.35);
+            ctx.lineTo(xtkOffset, r * 0.35);
+            ctx.stroke();
 
-            // Silhouette avion blanche au centre
-            const acY = rcy - r * 0.24;
-            pfdCtx.strokeStyle = '#f8fafc';
-            pfdCtx.lineWidth = 2.2;
-            pfdCtx.lineCap = 'round';
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(rcx, acY - 12);
-            pfdCtx.lineTo(rcx, acY + 10);
-            pfdCtx.moveTo(rcx - 14, acY - 2);
-            pfdCtx.lineTo(rcx + 14, acY - 2);
-            pfdCtx.moveTo(rcx - 6, acY + 8);
-            pfdCtx.lineTo(rcx + 6, acY + 8);
-            pfdCtx.stroke();
+            // Petit triangle indicateur TO blanc
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(0, -r * 0.24);
+            ctx.lineTo(-6, -r * 0.12);
+            ctx.lineTo(6, -r * 0.12);
+            ctx.closePath();
+            ctx.stroke();
 
-            // Bordure supérieure fine de la demi-rose
-            pfdCtx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-            pfdCtx.lineWidth = 1.4;
-            pfdCtx.beginPath();
-            pfdCtx.arc(rcx, rcy, r, Math.PI, 0, false);
-            pfdCtx.stroke();
-            pfdCtx.restore();
+            ctx.restore();
 
-            // Boîtier numérique de cap (type photo) au sommet avec pointeur en V
-            pfdCtx.save();
-            pfdCtx.fillStyle = 'rgba(2, 6, 23, 0.92)';
-            pfdCtx.strokeStyle = '#ffffff';
-            pfdCtx.lineWidth = 2;
-            pfdCtx.beginPath();
-            pfdCtx.moveTo(boxX, boxY);
-            pfdCtx.lineTo(boxX + boxW, boxY);
-            pfdCtx.lineTo(boxX + boxW, boxY + boxH);
-            pfdCtx.lineTo(cx + 9, boxY + boxH);
-            pfdCtx.lineTo(cx, boxY + boxH + 10);
-            pfdCtx.lineTo(cx - 9, boxY + boxH);
-            pfdCtx.lineTo(boxX, boxY + boxH);
-            pfdCtx.closePath();
-            pfdCtx.fill();
-            pfdCtx.stroke();
+            // Silhouette avion fixe au centre de la rose HSI
+            ctx.save();
+            ctx.strokeStyle = '#a5f3fc';
+            ctx.lineWidth = 2.4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            // Fuselage
+            ctx.moveTo(0, -10);
+            ctx.lineTo(0, 12);
+            // Ailes
+            ctx.moveTo(-11, -1);
+            ctx.lineTo(11, -1);
+            // Empennage
+            ctx.moveTo(-5, 9);
+            ctx.lineTo(5, 9);
+            ctx.stroke();
+            ctx.restore();
 
-            pfdCtx.fillStyle = '#ffffff';
-            pfdCtx.font = '700 22px "Roboto Mono", monospace';
-            pfdCtx.textAlign = 'center';
-            pfdCtx.textBaseline = 'middle';
-            pfdCtx.fillText(String(Math.round(normAngle(state.hdg))).padStart(3, '0'), cx, boxY + boxH / 2 + 1);
+            // Boîtier de cap actuel au sommet de la rose (police doublée : 30px)
+            const hdgTxt = String(Math.round(normAngle(state.hdg))).padStart(3, '0') + '°';
+            const bw = 96;
+            const bh = 42;
+            ctx.fillStyle = '#000000';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.fillRect(-bw / 2, -r - bh - 6, bw, bh);
+            ctx.strokeRect(-bw / 2, -r - bh - 6, bw, bh);
 
-            // Info vent discrète en bas à gauche du PFD
-            pfdCtx.fillStyle = 'rgba(2, 6, 23, 0.72)';
-            pfdCtx.fillRect(16, pfdH - 34, 178, 22);
-            pfdCtx.fillStyle = '#cbd5e1';
-            pfdCtx.font = '600 11px "Roboto Mono", monospace';
-            pfdCtx.textAlign = 'left';
-            pfdCtx.fillText(`VENT ${state.windDir}° / ${Math.round(state.windSpdKmh)} KM/H`, 22, pfdH - 22);
-            pfdCtx.restore();
+            // Petit pointeur en V sous la boîte
+            ctx.beginPath();
+            ctx.moveTo(-7, -r - 6);
+            ctx.lineTo(0, -r + 2);
+            ctx.lineTo(7, -r - 6);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 30px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(hdgTxt, 0, -r - bh / 2 - 5);
+
+            ctx.restore();
+
+            // Cartouche vent discret en bas à gauche
+            ctx.save();
+            ctx.fillStyle = 'rgba(8, 13, 22, 0.78)';
+            ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+            ctx.lineWidth = 1;
+            ctx.fillRect(14, height - 38, 126, 26);
+            ctx.strokeRect(14, height - 38, 126, 26);
+            ctx.fillStyle = '#22d3ee';
+            ctx.font = '700 11px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            const wd = String(Math.round(normAngle(state.windDir))).padStart(3, '0');
+            ctx.fillText(`VENT ${wd}°/${Math.round(state.windSpdKmh)}`, 22, height - 25);
+            ctx.restore();
         }
 
         let lastTime = performance.now();
-        function loop(now) {
+        function render(now) {
             const dt = Math.min((now - lastTime) / 1000, 0.1);
             lastTime = now;
 
-            try {
-                const date = new Date();
-                els.statusUtc.textContent = date.toISOString().slice(11, 19) + 'Z';
-
-                if (demoMode) {
-                    demoTime += dt;
-                    target.roll = Math.sin(demoTime * 0.45) * 24;
-                    target.pitch = Math.sin(demoTime * 0.35) * 5;
-                    target.ias = 165 + Math.sin(demoTime * 0.3) * 25;
-                    target.vsi = Math.round(target.pitch * 110);
-                    target.alt = Math.max(500, target.alt + (target.vsi * dt) / 60);
-                    els.statusAp.innerHTML = 'AP <strong class="text-emerald-400">AUTO</strong>';
-                    syncControls(true);
-                } else {
-                    els.statusAp.innerHTML = 'AP <strong class="text-sky-300">MAN</strong>';
-                }
-
-                const ac = getAircraft();
-                const rollRad = (Math.min(75, Math.abs(target.roll)) * Math.PI) / 180;
-                target.loadFactor = 1 / Math.cos(rollRad);
-                target.vsDyn = getVsConfig() * Math.sqrt(target.loadFactor);
-
-                const tasKt = Math.max(target.ias / 1.852, 35);
-                const turnRateDegSec = Math.abs(target.roll) > 0.3
-                    ? (1091 * Math.tan((target.roll * Math.PI) / 180)) / tasKt
-                    : 0;
-                target.hdg = normAngle(target.hdg + turnRateDegSec * dt);
-
-                const vEff = Math.max(target.ias, 30);
-                const speedRatio = Math.max(ac.vref, 40) / vEff;
-                const straightAoa = Math.min(100, target.aoaBase * (ac.aoaSens || 1) * speedRatio * speedRatio);
-                const turnAoa = target.aoaBase * (ac.aoaSens || 1) * target.loadFactor * speedRatio * speedRatio;
-                const stallAoa = vEff <= target.vsDyn ? 100 : Math.min(99, Math.pow(target.vsDyn / vEff, 2) * 100);
-                target.aoaEff = Math.max(0, Math.min(100, Math.max(turnAoa, stallAoa)));
-
-                const sm = Math.min(1, dt * 8.5);
-                state.roll += (target.roll - state.roll) * sm;
-                state.pitch += (target.pitch - state.pitch) * sm;
-                state.ias += (target.ias - state.ias) * sm;
-                state.alt += (target.alt - state.alt) * sm;
-                state.vsi += (target.vsi - state.vsi) * sm;
-                state.windSpdKmh += (target.windSpdKmh - state.windSpdKmh) * sm;
-                state.aoaBase += (target.aoaBase - state.aoaBase) * sm;
-                state.aoaEff += (target.aoaEff - state.aoaEff) * sm;
-                state.vsDyn += (target.vsDyn - state.vsDyn) * sm;
-                state.hdg = lerpAngle(state.hdg, target.hdg, sm);
-                terrainScroll += dt * (state.ias / 170);
-
-                if (demoMode) {
-                    els.valHdg.textContent = `${String(Math.round(normAngle(target.hdg))).padStart(3, '0')}°`;
-                }
-
-                const deltaAoa = target.aoaEff - straightAoa;
-                els.valLoad.textContent = `${target.loadFactor.toFixed(2)} g`;
-                els.valVsDyn.textContent = `${Math.round(target.vsDyn)} KM/H`;
-                els.valAoaEff.textContent = `${Math.round(target.aoaEff)}% (${deltaAoa >= 0 ? '+' : ''}${Math.round(deltaAoa)}%)`;
-                els.valAoaEff.className = 'ctrl-val ' + (target.aoaEff >= 78 ? 'danger' : (target.aoaEff >= 55 ? 'warn' : 'ok'));
-                els.statusVsBar.textContent = `VS ${Math.round(target.vsDyn)} KM/H • ${target.loadFactor.toFixed(2)} G`;
-
-                pfdCtx.clearRect(0, 0, pfdW, pfdH);
-                const cx = pfdW / 2;
-                const cy = pfdH * 0.5;
-                const pxPerDeg = pfdH / 46;
-
-                drawSyntheticVision(cx, cy, pxPerDeg);
-                drawRollArcAndFPV(cx, cy, pxPerDeg);
-
-                const tapeW = Math.max(76, Math.min(104, pfdW * 0.105));
-                const tapeH = pfdH * 0.68;
-                const tapeY = pfdH * 0.16;
-                drawAirspeedTape(16, tapeY, tapeW, tapeH);
-                drawAltitudeAndVSITapes(pfdW - tapeW - 46, tapeY, tapeW, tapeH);
-                drawSegmentedAoAGauge(tapeW + 26, tapeY + 12, 42, tapeH * 0.68);
-
-                drawHSI(turnRateDegSec);
-
-                if (target.aoaEff >= 99.5 || target.ias <= target.vsDyn) {
-                    const pulse = 0.65 + 0.35 * Math.sin(now / 95);
-                    pfdCtx.fillStyle = `rgba(220, 38, 38, ${pulse})`;
-                    pfdCtx.fillRect(cx - 108, cy - 92, 216, 36);
-                    pfdCtx.strokeStyle = '#fecaca';
-                    pfdCtx.lineWidth = 2;
-                    pfdCtx.strokeRect(cx - 108, cy - 92, 216, 36);
-                    pfdCtx.fillStyle = '#ffffff';
-                    pfdCtx.font = '700 18px "Roboto Mono", monospace';
-                    pfdCtx.textAlign = 'center';
-                    pfdCtx.textBaseline = 'middle';
-                    pfdCtx.fillText('STALL / DÉCROCH.', cx, cy - 74);
-                }
-            } catch (err) {
-                showError(err && err.message ? err.message : String(err));
+            if (demoMode) {
+                demoTime += dt;
+                target.pitch = Math.sin(demoTime * 0.55) * 6;
+                target.roll = Math.sin(demoTime * 0.4) * 16;
+                target.speedKmh = 150 + Math.sin(demoTime * 0.3) * 18;
+                target.altFt = 1600 + Math.sin(demoTime * 0.25) * 240;
+                target.hdg = normAngle(target.hdg + target.roll * 0.55 * dt);
+                syncControls();
             }
 
-            requestAnimationFrame(loop);
+            const k = Math.min(1, dt * 8);
+            state.pitch += (target.pitch - state.pitch) * k;
+            state.roll += (target.roll - state.roll) * k;
+            state.speedKmh += (target.speedKmh - state.speedKmh) * k;
+            state.altFt += (target.altFt - state.altFt) * k;
+            state.hdg = lerpAngle(state.hdg, target.hdg, k);
+            state.windSpdKmh += (target.windSpdKmh - state.windSpdKmh) * k;
+            state.windDir = lerpAngle(state.windDir, target.windDir, k);
+            state.dtk = lerpAngle(state.dtk, target.dtk, k);
+            state.xtk += (target.xtk - state.xtk) * k;
+            state.routeActive = target.routeActive;
+
+            groundScroll = (groundScroll + (state.speedKmh / 140) * dt * 1.4) % 9;
+
+            ctx.clearRect(0, 0, width, height);
+
+            const cx = width / 2;
+            const cy = height * 0.42;
+            const pxPerDeg = Math.min(width, height) / 48;
+
+            drawAttitudeAndTerrain(cx, cy, pxPerDeg);
+            drawBankArc(cx, cy, Math.min(width, height) * 0.34);
+            drawFlightPathSymbol(cx, cy);
+
+            const tapeW = Math.max(64, Math.min(86, width * 0.12));
+            const tapeH = height * 0.58;
+            const tapeY = height * 0.14;
+            drawSpeedTape(12, tapeY, tapeW, tapeH);
+            drawAltitudeTape(width - tapeW - 12, tapeY, tapeW, tapeH);
+
+            // Taille de la rose des caps ajustée en demi-rose en bas pour dégager le repère pare-brise
+            const hsiR = Math.min(width * 0.24, height * 0.34);
+            drawHSI(cx, height, hsiR);
+
+            requestAnimationFrame(render);
         }
 
-        resize();
-        syncAircraftUI();
-        syncControls(true);
-        requestAnimationFrame(loop);
-    })();
+        window.onload = function () {
+            resizeCanvas();
+            setControlsOpen(false);
+            syncControls();
+            requestAnimationFrame(render);
+        };
     </script>
 </body>
 </html>
