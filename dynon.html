@@ -52,6 +52,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono-efis">
                 <span id="status-mode" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-emerald-400">MANUEL</span>
+                <span id="status-sensors" class="hidden px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/50 text-amber-300"></span>
                 <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300">QNH 1013</span>
             </div>
         </header>
@@ -137,6 +138,17 @@
                         <option value="flat">À plat (haut vers l’avant)</option>
                     </select>
                 </label>
+            </div>
+
+            <!-- Capteurs détectés -->
+            <div class="flex flex-col gap-1.5 pb-2.5 border-b border-slate-800 text-[11px] font-mono-efis">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-slate-400">CAPTEURS DÉTECTÉS :</span>
+                    <span id="sens-acc" class="px-2 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-400">ACCÉLÉROMÈTRE ?</span>
+                    <span id="sens-gyro" class="px-2 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-400">GYROSCOPE ?</span>
+                    <span id="sens-mag" class="px-2 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-400">MAGNÉTOMÈTRE ?</span>
+                </div>
+                <p id="sens-note" class="text-slate-500">Activez « Capteurs » pour lancer la détection (environ 2 s).</p>
             </div>
 
             <!-- Sliders de vol -->
@@ -521,15 +533,102 @@
         const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
         const wrap180 = (a) => ((a + 540) % 360) - 180;
 
-        // Assiette exacte à partir de la verticale mesurée (beta/gamma),
-        // sans singularité à la verticale et indépendante de l'orientation du téléphone.
-        function handleOrientation(e) {
-            if (!sensorActive) return;
-            if (typeof e.beta !== 'number' || typeof e.gamma !== 'number') return;
+// ---------- Détection des capteurs ----------
+        // Depuis une page web on ne voit que ce que le navigateur expose :
+        // « non détecté » = absent, ou bloqué par le navigateur.
+        const sensorInfo = { acc: null, gyro: null, mag: null };
+        const probe = { start: 0, timer: null, gotAcc: false, gotGyro: false, gotMag: false };
+        let orientationSeen = false;
+        const lastAcc = [0, 0, 0];
+        let haveAcc = false;
+
+        const sensEls = {
+            acc: document.getElementById('sens-acc'),
+            gyro: document.getElementById('sens-gyro'),
+            mag: document.getElementById('sens-mag'),
+            note: document.getElementById('sens-note'),
+            badge: document.getElementById('status-sensors')
+        };
+
+        function paintBadge(el, label, v) {
+            const base = 'px-2 py-0.5 rounded border ';
+            if (v === null) {
+                el.className = base + 'bg-slate-800 border-slate-700 text-slate-400';
+                el.textContent = label + ' ?';
+            } else if (v) {
+                el.className = base + 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300';
+                el.textContent = label + ' ✓';
+            } else {
+                el.className = base + 'bg-rose-500/15 border-rose-500/50 text-rose-300';
+                el.textContent = label + ' ✗ non détecté';
+            }
+        }
+
+        function renderSensorInfo() {
+            paintBadge(sensEls.acc, 'ACCÉLÉROMÈTRE', sensorInfo.acc);
+            paintBadge(sensEls.gyro, 'GYROSCOPE', sensorInfo.gyro);
+            paintBadge(sensEls.mag, 'MAGNÉTOMÈTRE', sensorInfo.mag);
+
+            const notes = [];
+            if (sensorInfo.acc === false) {
+                notes.push('Aucun capteur de mouvement détecté (ou accès bloqué par le navigateur) : l’horizon ne peut pas suivre le téléphone.');
+            } else if (sensorInfo.gyro === false) {
+                notes.push('Gyroscope non détecté : l’horizon repose sur l’accéléromètre seul (filtré). Il sera plus lent et sensible aux vibrations et aux accélérations.');
+            }
+            if (sensorInfo.mag === false) {
+                notes.push('Magnétomètre non détecté : pas de cap magnétique, le cap vient du virage (roulis) et du curseur CAP.');
+            }
+            if (sensorInfo.acc === null && !notes.length) {
+                notes.push(sensorActive ? 'Détection en cours…' : 'Activez « Capteurs » pour lancer la détection (environ 2 s).');
+            }
+            sensEls.note.textContent = notes.join(' ');
+            sensEls.note.className = (sensorInfo.gyro === false || sensorInfo.acc === false || sensorInfo.mag === false)
+                ? 'text-amber-300' : 'text-slate-500';
+
+            // Badge d'en-tête, visible capteurs actifs
+            let txt = '';
+            if (sensorActive) {
+                if (sensorInfo.acc === false) txt = 'AUCUN CAPTEUR';
+                else if (sensorInfo.gyro === false) txt = 'ACC SEUL';
+            }
+            sensEls.badge.textContent = txt;
+            sensEls.badge.classList.toggle('hidden', !txt);
+        }
+
+        function markFound(key) {
+            probe['got' + key[0].toUpperCase() + key.slice(1)] = true;
+            if (sensorInfo[key] !== true) {
+                sensorInfo[key] = true;
+                renderSensorInfo();
+            }
+        }
+
+        function startProbe() {
+            probe.start = performance.now();
+            probe.gotAcc = probe.gotGyro = probe.gotMag = false;
+            orientationSeen = false;
+            haveAcc = false;
+            sensorInfo.acc = sensorInfo.gyro = sensorInfo.mag = null;
+            clearTimeout(probe.timer);
+            probe.timer = setTimeout(() => {
+                // Ce qui n'a pas été vu au bout de 2,5 s est déclaré non détecté
+                ['acc', 'gyro', 'mag'].forEach((k) => {
+                    if (sensorInfo[k] === null) sensorInfo[k] = false;
+                });
+                renderSensorInfo();
+            }, 2500);
+            renderSensorInfo();
+        }
+
+        function stopProbe() {
+            clearTimeout(probe.timer);
+            renderSensorInfo();
+        }
+
+        // Assiette exacte à partir de la verticale (vecteur « haut » dans le repère du téléphone),
+        // sans singularité à la verticale et indépendante du montage choisi.
+        function setAttitudeFromUp(up) {
             const D = Math.PI / 180;
-            const b = e.beta * D, g = e.gamma * D;
-            // Vecteur « haut » terrestre (opposé à la gravité) dans le repère du téléphone
-            const up = [-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)];
             const m = MOUNTS[mountKey];
             const dot = (v) => up[0] * v[0] + up[1] * v[1] + up[2] * v[2];
             rawPitch = Math.asin(clampNum(dot(m.f), -1, 1)) / D;   // nez en haut = positif
@@ -537,6 +636,51 @@
             target.pitch = clampNum(rawPitch - zeroPitch, -30, 30);
             target.roll = clampNum(wrap180(rawRoll - zeroRoll), -60, 60);
             syncControls();
+        }
+
+        // Voie principale : orientation fusionnée fournie par le navigateur
+        function handleOrientation(e) {
+            if (!sensorActive) return;
+            if (typeof e.webkitCompassHeading === 'number' || (e.absolute === true && typeof e.alpha === 'number')) {
+                markFound('mag');
+            }
+            if (typeof e.beta !== 'number' || typeof e.gamma !== 'number') return;
+            orientationSeen = true;
+            const D = Math.PI / 180;
+            const b = e.beta * D, g = e.gamma * D;
+            setAttitudeFromUp([-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)]);
+        }
+
+        // Orientation absolue (Android) : n'arrive que s'il y a un magnétomètre
+        function handleAbsOrientation(e) {
+            if (!sensorActive) return;
+            if (typeof e.alpha === 'number') markFound('mag');
+        }
+
+        // Mouvement : détecte accéléromètre et gyroscope, et sert de secours
+        // (accéléromètre seul, filtré) si le navigateur ne fournit aucune orientation.
+        function handleMotion(e) {
+            if (!sensorActive) return;
+            const a = e.accelerationIncludingGravity;
+            if (a && typeof a.x === 'number' && typeof a.y === 'number' && typeof a.z === 'number') {
+                markFound('acc');
+                if (!haveAcc) {
+                    lastAcc[0] = a.x; lastAcc[1] = a.y; lastAcc[2] = a.z;
+                    haveAcc = true;
+                } else {
+                    lastAcc[0] += (a.x - lastAcc[0]) * 0.12;
+                    lastAcc[1] += (a.y - lastAcc[1]) * 0.12;
+                    lastAcc[2] += (a.z - lastAcc[2]) * 0.12;
+                }
+            }
+            const r = e.rotationRate;
+            if (r && (typeof r.alpha === 'number' || typeof r.beta === 'number' || typeof r.gamma === 'number')) {
+                markFound('gyro');
+            }
+            if (!orientationSeen && haveAcc && performance.now() - probe.start > 1200) {
+                const n = Math.hypot(lastAcc[0], lastAcc[1], lastAcc[2]);
+                if (n > 3) setAttitudeFromUp([lastAcc[0] / n, lastAcc[1] / n, lastAcc[2] / n]);
+            }
         }
 
         async function toggleSensors() {
@@ -547,7 +691,10 @@
                         if (res !== 'granted') return;
                     }
                     window.addEventListener('deviceorientation', handleOrientation);
+                    window.addEventListener('deviceorientationabsolute', handleAbsOrientation);
+                    window.addEventListener('devicemotion', handleMotion);
                     sensorActive = true;
+                    startProbe();
                     els.btnSensors.textContent = 'Capteurs: ON';
                     els.statusMode.textContent = 'CAPTEURS';
                 } catch (err) {
@@ -556,6 +703,9 @@
             } else {
                 sensorActive = false;
                 window.removeEventListener('deviceorientation', handleOrientation);
+                window.removeEventListener('deviceorientationabsolute', handleAbsOrientation);
+                window.removeEventListener('devicemotion', handleMotion);
+                stopProbe();
                 els.btnSensors.textContent = 'Capteurs: OFF';
                 els.statusMode.textContent = demoMode ? 'DÉMO' : 'MANUEL';
             }
@@ -827,6 +977,15 @@
             ctx.restore();
         }
 
+        // ---------- Échelle d'affichage ----------
+        // ui = 1 pour un écran de référence ~760 x 430 ; tout (largeurs, polices, graduations)
+        // des bandes vitesse / AOA / altitude / variomètre est multiplié par ui.
+        let ui = 1;
+        const uiPx = (v) => v * ui;
+        const uiFont = (weight, px, minPx = 9) =>
+            `${weight} ${Math.max(minPx, Math.round(px * ui * 2) / 2)}px "JetBrains Mono", monospace`;
+        const uiLine = (w) => Math.max(1, w * ui);
+
         // Bandeau vitesse gauche avec arcs VS0/VS1/VFE/VNO/VNE
         function drawSpeedTape(x, y, w, h) {
             const p = profiles[activeProfile];
@@ -843,7 +1002,8 @@
             const spdToY = (s) => cy + (state.speed - s) * pxPerUnit;
 
             // Bandes de couleur V-speeds
-            const barW = 6;
+            const barW = Math.max(4, Math.round(uiPx(6)));
+            const arcW = Math.max(2, Math.round(uiPx(3)));
             ctx.fillStyle = '#22c55e'; // Vert (VS1 - VNO)
             ctx.fillRect(x + w - barW, spdToY(p.vno), barW, Math.max(0, spdToY(p.vs1) - spdToY(p.vno)));
             ctx.fillStyle = '#facc15'; // Jaune (VNO - VNE)
@@ -851,40 +1011,41 @@
             ctx.fillStyle = '#ef4444'; // Rouge (> VNE)
             ctx.fillRect(x + w - barW, y, barW, Math.max(0, spdToY(p.vne) - y));
             ctx.fillStyle = '#ffffff'; // Arc blanc volets (VS0 - VFE)
-            ctx.fillRect(x + w - barW - 3, spdToY(p.vfe), 3, Math.max(0, spdToY(p.vs0) - spdToY(p.vfe)));
+            ctx.fillRect(x + w - barW - arcW, spdToY(p.vfe), arcW, Math.max(0, spdToY(p.vs0) - spdToY(p.vfe)));
 
             // Graduations
-            ctx.font = '700 11px "JetBrains Mono", monospace';
+            ctx.font = uiFont(700, 11);
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
             const start = Math.floor((state.speed - 65) / 10) * 10;
             const end = Math.ceil((state.speed + 65) / 10) * 10;
-            for (let s = start; s <= end; s += 10) {
-                if (s < 0) continue;
-                const ty = spdToY(s);
-                const major = s % 20 === 0;
+            for (let sp = start; sp <= end; sp += 10) {
+                if (sp < 0) continue;
+                const ty = spdToY(sp);
+                const major = sp % 20 === 0;
                 ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = major ? 1.8 : 1;
+                ctx.lineWidth = uiLine(major ? 1.8 : 1);
                 ctx.beginPath();
-                ctx.moveTo(x + w - 9, ty);
-                ctx.lineTo(x + w - (major ? 18 : 14), ty);
+                ctx.moveTo(x + w - uiPx(9), ty);
+                ctx.lineTo(x + w - uiPx(major ? 18 : 14), ty);
                 ctx.stroke();
                 if (major) {
                     ctx.fillStyle = '#ffffff';
-                    ctx.fillText(String(s), x + w - 22, ty);
+                    ctx.fillText(String(sp), x + w - uiPx(22), ty);
                 }
             }
             ctx.restore();
 
             // Boîte vitesse courante
+            const boxH = uiPx(32);
             ctx.save();
             ctx.fillStyle = '#090d16';
             ctx.strokeStyle = '#22d3ee';
-            ctx.lineWidth = 2;
-            ctx.fillRect(x - 2, cy - 16, w - 4, 32);
-            ctx.strokeRect(x - 2, cy - 16, w - 4, 32);
+            ctx.lineWidth = uiLine(2);
+            ctx.fillRect(x - 2, cy - boxH / 2, w - 4, boxH);
+            ctx.strokeRect(x - 2, cy - boxH / 2, w - 4, boxH);
             ctx.fillStyle = '#22d3ee';
-            ctx.font = '800 15px "JetBrains Mono", monospace';
+            ctx.font = uiFont(800, 15, 11);
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(String(Math.round(state.speed)), x + (w - 8) / 2, cy + 1);
@@ -900,19 +1061,22 @@
             ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
             ctx.fillRect(x, y, w, h);
             ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+            ctx.lineWidth = 1;
             ctx.strokeRect(x, y, w, h);
 
             ctx.fillStyle = '#cbd5e1';
-            ctx.font = '700 10px "JetBrains Mono", monospace';
+            ctx.font = uiFont(700, 10);
             ctx.textAlign = 'center';
-            ctx.fillText('AOA', x + w / 2, y + 12);
+            ctx.textBaseline = 'middle';
+            ctx.fillText('AOA', x + w / 2, y + uiPx(11));
 
             const segments = 10;
-            const segGap = 3;
-            const areaTop = y + 20;
-            const areaH = h - 42;
+            const segGap = Math.max(2, uiPx(3));
+            const areaTop = y + uiPx(20);
+            const areaH = h - uiPx(42);
             const segH = (areaH - (segments - 1) * segGap) / segments;
             const activeCount = Math.round((pct / 100) * segments);
+            const padX = Math.max(3, uiPx(4));
 
             for (let i = 0; i < segments; i++) {
                 const sy = areaTop + areaH - (i + 1) * segH - i * segGap;
@@ -921,12 +1085,12 @@
                 if (i >= 8) col = '#ef4444';
                 else if (i >= 6) col = '#facc15';
                 ctx.fillStyle = on ? col : 'rgba(30,41,59,0.9)';
-                ctx.fillRect(x + 4, sy, w - 8, segH);
+                ctx.fillRect(x + padX, sy, w - padX * 2, segH);
             }
 
             ctx.fillStyle = '#e2e8f0';
-            ctx.font = '700 10px "JetBrains Mono", monospace';
-            ctx.fillText(`${pct}%`, x + w / 2, y + h - 8);
+            ctx.font = uiFont(700, 10);
+            ctx.fillText(`${pct}%`, x + w / 2, y + h - uiPx(10));
             ctx.restore();
         }
 
@@ -942,7 +1106,7 @@
 
             const cy = y + h / 2;
             const pxPerFt = h / 800;
-            ctx.font = '700 11px "JetBrains Mono", monospace';
+            ctx.font = uiFont(700, 11);
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
 
@@ -953,26 +1117,27 @@
                 const ty = cy + (state.alt - a) * pxPerFt;
                 const major = a % 100 === 0;
                 ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = major ? 1.8 : 1;
+                ctx.lineWidth = uiLine(major ? 1.8 : 1);
                 ctx.beginPath();
                 ctx.moveTo(x, ty);
-                ctx.lineTo(x + (major ? 10 : 6), ty);
+                ctx.lineTo(x + uiPx(major ? 10 : 6), ty);
                 ctx.stroke();
                 if (major) {
                     ctx.fillStyle = '#ffffff';
-                    ctx.fillText(String(a), x + 14, ty);
+                    ctx.fillText(String(a), x + uiPx(14), ty);
                 }
             }
             ctx.restore();
 
+            const boxH = uiPx(32);
             ctx.save();
             ctx.fillStyle = '#090d16';
             ctx.strokeStyle = '#22d3ee';
-            ctx.lineWidth = 2;
-            ctx.fillRect(x + 2, cy - 16, w - 2, 32);
-            ctx.strokeRect(x + 2, cy - 16, w - 2, 32);
+            ctx.lineWidth = uiLine(2);
+            ctx.fillRect(x + 2, cy - boxH / 2, w - 2, boxH);
+            ctx.strokeRect(x + 2, cy - boxH / 2, w - 2, boxH);
             ctx.fillStyle = '#22d3ee';
-            ctx.font = '800 14px "JetBrains Mono", monospace';
+            ctx.font = uiFont(800, 14, 11);
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(String(Math.round(state.alt)), x + w / 2, cy + 1);
@@ -987,45 +1152,49 @@
             ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
             ctx.fillRect(x, y, w, h);
             ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+            ctx.lineWidth = 1;
             ctx.strokeRect(x, y, w, h);
 
             ctx.fillStyle = '#ffffff';
-            ctx.font = '800 10px "JetBrains Mono", monospace';
+            ctx.font = uiFont(800, 10);
             ctx.textAlign = 'center';
-            ctx.fillText('VSI', x + w / 2, y + 12);
+            ctx.textBaseline = 'middle';
+            ctx.fillText('VSI', x + w / 2, y + uiPx(11));
 
-            const areaH = h - 36;
+            const areaH = h - uiPx(36);
             const halfH = areaH / 2;
+            const gaugeW = Math.max(5, uiPx(8));
+            const gaugeX = x + Math.max(2, uiPx(3));
 
             // Jauge verte active
             const clampedVs = Math.max(-maxVs, Math.min(maxVs, state.vs));
             const barH = (Math.abs(clampedVs) / maxVs) * halfH;
             ctx.fillStyle = '#22c55e';
-            if (clampedVs >= 0) ctx.fillRect(x + 3, cy - barH, 8, barH);
-            else ctx.fillRect(x + 3, cy, 8, barH);
+            if (clampedVs >= 0) ctx.fillRect(gaugeX, cy - barH, gaugeW, barH);
+            else ctx.fillRect(gaugeX, cy, gaugeW, barH);
 
             // Ligne zéro
             ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 2;
+            ctx.lineWidth = uiLine(2);
             ctx.beginPath();
             ctx.moveTo(x, cy);
             ctx.lineTo(x + w, cy);
             ctx.stroke();
 
             // Graduations 5 / 10 / 15 en caractères épais
-            ctx.font = '800 12px "JetBrains Mono", monospace';
+            ctx.font = uiFont(800, 12);
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
             [500, 1000, 1500, -500, -1000, -1500].forEach((val) => {
                 const gy = cy - (val / maxVs) * halfH;
                 ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 2;
+                ctx.lineWidth = uiLine(2);
                 ctx.beginPath();
                 ctx.moveTo(x, gy);
-                ctx.lineTo(x + 8, gy);
+                ctx.lineTo(x + uiPx(8), gy);
                 ctx.stroke();
                 ctx.fillStyle = '#ffffff';
-                ctx.fillText(String(Math.abs(val) / 100), x + w - 3, gy);
+                ctx.fillText(String(Math.abs(val) / 100), x + w - Math.max(2, uiPx(3)), gy);
             });
             ctx.restore();
         }
@@ -1223,15 +1392,22 @@
             drawBankArc(cx, cy, Math.min(width, height) * 0.36);
             drawFlightPathSymbol(cx, cy);
 
-            const tapeW = Math.max(58, Math.min(78, width * 0.1));
+            // Échelle proportionnelle à la taille de l'écran (référence ~760 x 430)
+            ui = Math.max(0.7, Math.min(2, Math.min(width / 760, height / 430)));
+            const margin = Math.round(12 * ui);
+            const gap = Math.round(6 * ui);
+            const tapeW = Math.round(74 * ui);
+            const sideW = Math.round(36 * ui);
             const tapeH = height * 0.68;
             const tapeY = height * 0.12;
-            drawSpeedTape(12, tapeY, tapeW, tapeH);
-            drawAOABar(12 + tapeW + 6, tapeY + 12, 34, tapeH - 24);
+            const sideY = tapeY + 12 * ui;
+            const sideH = tapeH - 24 * ui;
+            drawSpeedTape(margin, tapeY, tapeW, tapeH);
+            drawAOABar(margin + tapeW + gap, sideY, sideW, sideH);
 
-            const altX = width - 12 - 38 - 6 - tapeW;
+            const altX = width - margin - sideW - gap - tapeW;
             drawAltitudeTape(altX, tapeY, tapeW, tapeH);
-            drawVSIBar(width - 12 - 38, tapeY + 12, 38, tapeH - 24);
+            drawVSIBar(width - margin - sideW, sideY, sideW, sideH);
 
             const hsiR = Math.min(width, height) * 0.24;
             drawHSI(cx, height + hsiR * 0.08, hsiR);
