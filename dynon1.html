@@ -1,0 +1,1792 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>KILO BRAVO - EFIS / PFD / HSI</title>
+    <!--
+        Historique des versions
+        1.0.0  EFIS / PFD / HSI de base, profils ULM et Cessna
+        1.1.0  Sol en quadrillage perspective défilant avec la vitesse
+        1.2.0  Onglets Aéronefs (flotte, noms, KM/H / KT) et Commandes
+        1.3.0  Cap qui suit le roulis (virage coordonné)
+        1.4.0  Assiette du téléphone exacte + choix du montage
+        1.5.0  Détection des capteurs (accéléromètre, gyroscope, magnétomètre) + secours accéléromètre seul
+        1.6.0  Bandes vitesse / AOA / altitude / vario proportionnelles à l'écran
+        1.7.0  Villages à l'horizon (église avec clocher, maisons, arbres)
+        1.8.0  Réglage de cap logarithmique (curseur type manche, rappel au centre)
+        1.9.0  Piste 09/27 de 600 x 30 m, origine (0,0,0) au milieu de la piste, caméra en 3D réelle
+    -->
+    <meta name="claude:search" content="Simulateur d’instruments de bord EFIS pour avion léger ou ULM : horizon artificiel (PFD), bandes de vitesse et d’altitude, variomètre et HSI. Réglages par curseurs, mode démo et capteurs d’inclinaison du téléphone. Écran sombre de type verrière en verre (glass cockpit), comparable à un Garmin G5.">
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #090d16;
+            color: #e2e8f0;
+            overflow-x: hidden;
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+        .font-mono-efis { font-family: 'JetBrains Mono', monospace; }
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 3px;
+            background: #1e293b;
+            border: 1px solid #334155;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 4px;
+            background: #06b6d4;
+            border: 2px solid #cffafe;
+            margin-top: -6px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start p-2 sm:p-4 gap-3">
+
+    <div class="w-full max-w-6xl flex flex-col gap-3">
+        <!-- En-tête compact -->
+        <header class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div class="flex items-center gap-2.5">
+                <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></div>
+                <h1 class="text-sm sm:text-base font-bold tracking-wider text-slate-100">
+                    KILO BRAVO <span class="text-cyan-400 font-mono-efis text-xs font-semibold ml-1">EFIS / PFD / HSI</span>
+                    <span id="app-version" title="Version 1.9.0 – 22/12/2026" class="ml-2 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400 font-mono-efis text-[10px] font-semibold align-middle">v1.9.0</span>
+                </h1>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono-efis">
+                <span id="status-mode" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-emerald-400">MANUEL</span>
+                <span id="status-sensors" class="hidden px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/50 text-amber-300"></span>
+                <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300">QNH 1013</span>
+            </div>
+        </header>
+
+        <!-- Écran EFIS principal -->
+        <div class="bg-slate-900 p-1.5 sm:p-2 rounded-2xl border border-slate-700/80 shadow-2xl w-full">
+            <div class="relative w-full h-[58vh] min-h-[340px] max-h-[600px] bg-black rounded-xl overflow-hidden border border-slate-800">
+                <canvas id="efisCanvas" class="w-full h-full block"></canvas>
+            </div>
+        </div>
+
+        <!-- Barre d'onglets (fermés par défaut) -->
+        <div class="flex flex-wrap items-center gap-2 px-1">
+            <button id="tab-aircraft" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 text-slate-300 border border-slate-600 hover:bg-slate-700 transition">✈ Aéronefs</button>
+            <button id="tab-controls" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 text-slate-300 border border-slate-600 hover:bg-slate-700 transition">⚙ Commandes</button>
+            <span id="active-aircraft-label" class="ml-auto text-[11px] font-mono-efis text-slate-400"></span>
+        </div>
+
+        <!-- Onglet Aéronefs -->
+        <div id="panel-aircraft" class="hidden bg-slate-900/95 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col gap-3">
+            <div class="flex flex-wrap items-center gap-2 pb-2.5 border-b border-slate-800">
+                <span class="text-[11px] font-mono-efis text-slate-400 uppercase">Appareil :</span>
+                <div id="fleet-list" class="flex flex-wrap items-center gap-2"></div>
+                <button id="btn-add-aircraft" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold font-mono-efis bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/50 transition">+ Ajouter</button>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-efis">
+                <label class="flex flex-col gap-1 col-span-2">
+                    <span class="text-cyan-300">NOM DE L’AÉRONEF</span>
+                    <input id="cfg-name" type="text" maxlength="20" placeholder="Ex: F-JXYZ" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white focus:border-cyan-500 outline-none">
+                </label>
+                <div class="flex flex-col gap-1 col-span-2">
+                    <span class="text-cyan-300">UNITÉ DE VITESSE</span>
+                    <div class="flex gap-2">
+                        <button id="btn-unit-kmh" type="button" class="flex-1 px-3 py-1 rounded-lg text-xs font-semibold border transition">KM/H</button>
+                        <button id="btn-unit-kt" type="button" class="flex-1 px-3 py-1 rounded-lg text-xs font-semibold border transition">KT</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] font-mono-efis">
+                <label class="flex flex-col gap-1">
+                    <span class="text-slate-400">VS0 (<span class="unit-lbl">KM/H</span>)</span>
+                    <input id="cfg-vs0" type="number" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white focus:border-cyan-500 outline-none">
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="text-emerald-400">VS1 (<span class="unit-lbl">KM/H</span>)</span>
+                    <input id="cfg-vs1" type="number" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white focus:border-cyan-500 outline-none">
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="text-slate-200">VFE (<span class="unit-lbl">KM/H</span>)</span>
+                    <input id="cfg-vfe" type="number" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white focus:border-cyan-500 outline-none">
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="text-amber-400">VNO (<span class="unit-lbl">KM/H</span>)</span>
+                    <input id="cfg-vno" type="number" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white focus:border-cyan-500 outline-none">
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="text-rose-400">VNE (<span class="unit-lbl">KM/H</span>)</span>
+                    <input id="cfg-vne" type="number" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white focus:border-cyan-500 outline-none">
+                </label>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span class="text-[11px] font-mono-efis text-slate-500">Changer d’unité convertit les vitesses (1 kt = 1,852 km/h). Tout est mémorisé dans ce navigateur.</span>
+                <button id="btn-delete-aircraft" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold font-mono-efis bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/50 transition disabled:opacity-40 disabled:cursor-not-allowed">Supprimer cet aéronef</button>
+            </div>
+        </div>
+
+        <!-- Onglet Commandes -->
+        <div id="panel-controls" class="hidden bg-slate-900/95 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col gap-3">
+            <div class="flex flex-wrap items-center gap-2 pb-2.5 border-b border-slate-800">
+                <button id="btn-sensors" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-600 transition">Capteurs: OFF</button>
+                <button id="btn-calibrate" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition">Calibrer 0°</button>
+                <button id="btn-center" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition">Palier</button>
+                <button id="btn-demo" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold font-mono-efis bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/50 transition">Démo: OFF</button>
+                <label class="flex items-center gap-2 text-[11px] font-mono-efis text-slate-400 sm:ml-auto">
+                    MONTAGE DU TÉLÉPHONE
+                    <select id="cfg-mount" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white focus:border-cyan-500 outline-none">
+                        <option value="portrait">Vertical, portrait</option>
+                        <option value="landLeft">Vertical, paysage (haut à gauche)</option>
+                        <option value="landRight">Vertical, paysage (haut à droite)</option>
+                        <option value="flat">À plat (haut vers l’avant)</option>
+                    </select>
+                </label>
+            </div>
+
+            <!-- Position / piste -->
+            <div class="flex flex-wrap items-center gap-2 pb-2.5 border-b border-slate-800 text-[11px] font-mono-efis">
+                <span class="text-slate-400">POSITION (origine = milieu de la piste 09/27) :</span>
+                <span id="pos-readout" class="text-cyan-300 font-bold"></span>
+                <button id="btn-final27" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition">Final 27</button>
+                <button id="btn-final09" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition">Final 09</button>
+            </div>
+
+            <!-- Capteurs détectés -->
+            <div class="flex flex-col gap-1.5 pb-2.5 border-b border-slate-800 text-[11px] font-mono-efis">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-slate-400">CAPTEURS DÉTECTÉS :</span>
+                    <span id="sens-acc" class="px-2 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-400">ACCÉLÉROMÈTRE ?</span>
+                    <span id="sens-gyro" class="px-2 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-400">GYROSCOPE ?</span>
+                    <span id="sens-mag" class="px-2 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-400">MAGNÉTOMÈTRE ?</span>
+                </div>
+                <p id="sens-note" class="text-slate-500">Activez « Capteurs » pour lancer la détection (environ 2 s).</p>
+            </div>
+
+            <!-- Sliders de vol -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">TANGAGE</span><span id="val-pitch" class="text-emerald-400 font-bold">0.0°</span></div>
+                    <input id="ctrl-pitch" type="range" min="-30" max="30" step="0.5" value="0">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">ROULIS</span><span id="val-roll" class="text-emerald-400 font-bold">0.0°</span></div>
+                    <input id="ctrl-roll" type="range" min="-60" max="60" step="0.5" value="0">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">VITESSE (<span class="unit-lbl">KM/H</span>)</span><span id="val-speed" class="text-cyan-400 font-bold">145</span></div>
+                    <input id="ctrl-speed" type="range" min="40" max="280" step="1" value="145">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">ALTITUDE (FT)</span><span id="val-alt" class="text-cyan-400 font-bold">4500</span></div>
+                    <input id="ctrl-alt" type="range" min="0" max="15000" step="10" value="4500">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">CAP (HDG) <span class="text-slate-500">· réglage log</span></span><span id="val-hdg" class="text-white font-bold">254°</span></div>
+                    <input id="ctrl-hdg" type="range" min="-100" max="100" step="1" value="0">
+                    <div class="flex justify-between text-[10px] font-mono-efis text-slate-500"><span>◄ gauche</span><span id="val-hdg-rate">0,0°/s</span><span>droite ►</span></div>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">VENT DIR</span><span id="val-wind-dir" class="text-cyan-300 font-bold">310°</span></div>
+                    <input id="ctrl-wind-dir" type="range" min="0" max="359" step="1" value="310">
+                </div>
+            </div>
+
+            <!-- Route / HSI / Vent force -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">VENT FORCE</span><span id="val-wind-spd" class="text-cyan-300 font-bold">33</span></div>
+                    <input id="ctrl-wind-spd" type="range" min="0" max="90" step="1" value="33">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">ROUTE (DTK)</span><span id="val-dtk" class="text-emerald-400 font-bold">245°</span></div>
+                    <input id="ctrl-dtk" type="range" min="0" max="359" step="1" value="245">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">ÉCART (CDI)</span><span id="val-xtk" class="text-emerald-400 font-bold">0.0</span></div>
+                    <input id="ctrl-xtk" type="range" min="-2.5" max="2.5" step="0.1" value="0">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <div class="flex justify-between text-[11px] font-mono-efis"><span class="text-slate-400">VS (FT/MIN)</span><span id="val-vs" class="text-emerald-400 font-bold">0</span></div>
+                    <input id="ctrl-vs" type="range" min="-1500" max="1500" step="50" value="0">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('efisCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Profils appareils avec vitesses caractéristiques mémorisées
+        const defaultProfiles = {
+            ulm: {
+                name: 'ULM',
+                unit: 'KM/H',
+                minSpd: 40,
+                maxSpd: 280,
+                defaultSpd: 145,
+                vs0: 65,
+                vs1: 75,
+                vfe: 120,
+                vno: 195,
+                vne: 250
+            },
+            cessna: {
+                name: 'CESSNA',
+                unit: 'KT',
+                minSpd: 30,
+                maxSpd: 180,
+                defaultSpd: 110,
+                vs0: 40,
+                vs1: 48,
+                vfe: 85,
+                vno: 129,
+                vne: 163
+            }
+        };
+
+        const profiles = JSON.parse(JSON.stringify(defaultProfiles));
+        let activeProfile = 'ulm';
+
+        // Complète / assainit un profil lu depuis le stockage
+        function normalizeProfile(raw) {
+            const base = defaultProfiles.ulm;
+            const out = Object.assign({}, base, raw || {});
+            out.unit = out.unit === 'KT' ? 'KT' : 'KM/H';
+            out.name = String(out.name == null ? '' : out.name).slice(0, 20);
+            ['minSpd', 'maxSpd', 'defaultSpd', 'vs0', 'vs1', 'vfe', 'vno', 'vne'].forEach((k) => {
+                const v = parseFloat(out[k]);
+                out[k] = isFinite(v) ? v : base[k];
+            });
+            return out;
+        }
+
+        try {
+            const fleet = localStorage.getItem('kilo_bravo_fleet_v2');
+            if (fleet) {
+                const parsed = JSON.parse(fleet);
+                const ids = parsed && parsed.profiles ? Object.keys(parsed.profiles) : [];
+                if (ids.length) {
+                    Object.keys(profiles).forEach((k) => { delete profiles[k]; });
+                    ids.forEach((id) => { profiles[id] = normalizeProfile(parsed.profiles[id]); });
+                    if (parsed.active && profiles[parsed.active]) activeProfile = parsed.active;
+                }
+            } else {
+                // Ancienne version : seulement ULM et Cessna
+                const saved = localStorage.getItem('kilo_bravo_profiles');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed.ulm) Object.assign(profiles.ulm, parsed.ulm);
+                    if (parsed.cessna) Object.assign(profiles.cessna, parsed.cessna);
+                }
+            }
+        } catch (e) {}
+
+        function saveProfiles() {
+            try {
+                localStorage.setItem('kilo_bravo_fleet_v2', JSON.stringify({ profiles, active: activeProfile }));
+            } catch (e) {}
+        }
+
+        let demoMode = false;
+        let sensorActive = false;
+        let openTab = null;
+        let demoTime = 0;
+
+        // Calibrage capteurs téléphone
+        let rawPitch = 0, rawRoll = 0;
+        let zeroPitch = 0, zeroRoll = 0;
+        let mountKey = 'portrait';
+        try {
+            const m = localStorage.getItem('kilo_bravo_mount');
+            if (m) mountKey = m;
+        } catch (e) {}
+
+        const target = {
+            pitch: 0,
+            roll: 0,
+            speed: 145,
+            alt: 1500,
+            hdg: 270,
+            vs: 0,
+            windDir: 310,
+            windSpd: 33,
+            dtk: 270,
+            xtk: 0
+        };
+
+        const state = { ...target };
+
+        const els = {
+            statusMode: document.getElementById('status-mode'),
+            tabAircraft: document.getElementById('tab-aircraft'),
+            tabControls: document.getElementById('tab-controls'),
+            panelAircraft: document.getElementById('panel-aircraft'),
+            panelControls: document.getElementById('panel-controls'),
+            fleetList: document.getElementById('fleet-list'),
+            btnAdd: document.getElementById('btn-add-aircraft'),
+            btnDelete: document.getElementById('btn-delete-aircraft'),
+            btnUnitKmh: document.getElementById('btn-unit-kmh'),
+            btnUnitKt: document.getElementById('btn-unit-kt'),
+            activeLabel: document.getElementById('active-aircraft-label'),
+            btnSensors: document.getElementById('btn-sensors'),
+            btnCalibrate: document.getElementById('btn-calibrate'),
+            btnCenter: document.getElementById('btn-center'),
+            btnDemo: document.getElementById('btn-demo'),
+            cfgName: document.getElementById('cfg-name'),
+            cfgVs0: document.getElementById('cfg-vs0'),
+            cfgVs1: document.getElementById('cfg-vs1'),
+            cfgVfe: document.getElementById('cfg-vfe'),
+            cfgVno: document.getElementById('cfg-vno'),
+            cfgVne: document.getElementById('cfg-vne'),
+            pitch: document.getElementById('ctrl-pitch'),
+            roll: document.getElementById('ctrl-roll'),
+            speed: document.getElementById('ctrl-speed'),
+            alt: document.getElementById('ctrl-alt'),
+            hdg: document.getElementById('ctrl-hdg'),
+            windDir: document.getElementById('ctrl-wind-dir'),
+            windSpd: document.getElementById('ctrl-wind-spd'),
+            dtk: document.getElementById('ctrl-dtk'),
+            xtk: document.getElementById('ctrl-xtk'),
+            vs: document.getElementById('ctrl-vs'),
+            valPitch: document.getElementById('val-pitch'),
+            valRoll: document.getElementById('val-roll'),
+            valSpeed: document.getElementById('val-speed'),
+            valAlt: document.getElementById('val-alt'),
+            valHdg: document.getElementById('val-hdg'),
+            valWindDir: document.getElementById('val-wind-dir'),
+            valWindSpd: document.getElementById('val-wind-spd'),
+            valDtk: document.getElementById('val-dtk'),
+            valXtk: document.getElementById('val-xtk'),
+            valVs: document.getElementById('val-vs')
+        };
+
+        let width = 800;
+        let height = 460;
+
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            width = rect.width;
+            height = rect.height;
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        function stopDemoIfActive() {
+            if (demoMode) {
+                demoMode = false;
+                els.btnDemo.textContent = 'Démo: OFF';
+                els.statusMode.textContent = sensorActive ? 'CAPTEURS' : 'MANUEL';
+            }
+        }
+
+        const TAB_ON = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-cyan-600 text-white border border-cyan-400 transition';
+        const TAB_OFF = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 text-slate-300 border border-slate-600 hover:bg-slate-700 transition';
+        const CHIP_ON = 'px-3 py-1 rounded-lg text-xs font-semibold font-mono-efis bg-cyan-600 text-white border border-cyan-400 transition';
+        const CHIP_OFF = 'px-3 py-1 rounded-lg text-xs font-semibold font-mono-efis bg-slate-800 text-slate-300 border border-slate-600 hover:bg-slate-700 transition';
+        const UNIT_ON = 'flex-1 px-3 py-1 rounded-lg text-xs font-semibold border transition bg-cyan-600 text-white border-cyan-400';
+        const UNIT_OFF = 'flex-1 px-3 py-1 rounded-lg text-xs font-semibold border transition bg-slate-800 text-slate-300 border-slate-600 hover:bg-slate-700';
+        const MAX_AIRCRAFT = 12;
+
+        // Onglets : tous deux fermés par défaut, un seul ouvert à la fois
+        function showTab(name) {
+            openTab = name;
+            els.panelAircraft.classList.toggle('hidden', name !== 'aircraft');
+            els.panelControls.classList.toggle('hidden', name !== 'controls');
+            els.tabAircraft.className = name === 'aircraft' ? TAB_ON : TAB_OFF;
+            els.tabControls.className = name === 'controls' ? TAB_ON : TAB_OFF;
+            setTimeout(resizeCanvas, 20);
+        }
+
+        function aircraftLabel(p) {
+            return (p.name && p.name.trim()) ? p.name.trim() : 'SANS NOM';
+        }
+
+        function renderFleet() {
+            els.fleetList.textContent = '';
+            Object.keys(profiles).forEach((id) => {
+                const p = profiles[id];
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = id === activeProfile ? CHIP_ON : CHIP_OFF;
+                b.textContent = `${aircraftLabel(p)} (${p.unit})`;
+                b.addEventListener('click', () => setAircraftProfile(id));
+                els.fleetList.appendChild(b);
+            });
+            const count = Object.keys(profiles).length;
+            els.btnDelete.disabled = count <= 1;
+            els.btnAdd.disabled = count >= MAX_AIRCRAFT;
+            const p = profiles[activeProfile];
+            els.activeLabel.textContent = `${aircraftLabel(p)} · ${p.unit}`;
+        }
+
+        // Plage du curseur de vitesse : s'adapte aux V-speeds saisies
+        function applySpeedRange() {
+            const p = profiles[activeProfile];
+            els.speed.min = Math.max(0, Math.min(p.minSpd, Math.floor(p.vs0 * 0.5)));
+            els.speed.max = Math.max(p.maxSpd, Math.ceil(p.vne * 1.1));
+        }
+
+        function loadProfileInputs() {
+            const p = profiles[activeProfile];
+            els.cfgName.value = p.name || '';
+            els.cfgVs0.value = p.vs0;
+            els.cfgVs1.value = p.vs1;
+            els.cfgVfe.value = p.vfe;
+            els.cfgVno.value = p.vno;
+            els.cfgVne.value = p.vne;
+            els.btnUnitKmh.className = p.unit === 'KM/H' ? UNIT_ON : UNIT_OFF;
+            els.btnUnitKt.className = p.unit === 'KT' ? UNIT_ON : UNIT_OFF;
+            applySpeedRange();
+            document.querySelectorAll('.unit-lbl').forEach(el => { el.textContent = p.unit; });
+        }
+
+        function setAircraftProfile(profile) {
+            if (!profiles[profile]) return;
+            disarmDelete();
+            activeProfile = profile;
+            target.speed = profiles[profile].defaultSpd;
+            loadProfileInputs();
+            renderFleet();
+            syncControls();
+            saveProfiles();
+        }
+
+        // Changement d'unité : on convertit les vitesses de l'appareil
+        function setUnit(unit) {
+            const p = profiles[activeProfile];
+            if (p.unit === unit) return;
+            const f = unit === 'KT' ? 1 / 1.852 : 1.852;
+            ['minSpd', 'maxSpd', 'defaultSpd', 'vs0', 'vs1', 'vfe', 'vno', 'vne'].forEach((k) => {
+                p[k] = Math.round(p[k] * f);
+            });
+            target.speed = Math.round(target.speed * f);
+            target.windSpd = Math.round(target.windSpd * f);
+            state.speed *= f;
+            state.windSpd *= f;
+            p.unit = unit;
+            loadProfileInputs();
+            renderFleet();
+            syncControls();
+            saveProfiles();
+        }
+
+        function addAircraft() {
+            if (Object.keys(profiles).length >= MAX_AIRCRAFT) return;
+            const id = 'ac' + Date.now().toString(36);
+            profiles[id] = Object.assign({}, profiles[activeProfile], { name: 'NOUVEL AVION' });
+            setAircraftProfile(id);
+            els.cfgName.focus();
+            els.cfgName.select();
+        }
+
+        // Suppression en deux clics (pas de boîte de dialogue dans une page hébergée)
+        let deleteArmed = false;
+        let deleteTimer = null;
+        function disarmDelete() {
+            deleteArmed = false;
+            clearTimeout(deleteTimer);
+            els.btnDelete.textContent = 'Supprimer cet aéronef';
+        }
+        function deleteAircraft() {
+            const ids = Object.keys(profiles);
+            if (ids.length <= 1) return;
+            if (!deleteArmed) {
+                deleteArmed = true;
+                els.btnDelete.textContent = 'Confirmer la suppression ?';
+                deleteTimer = setTimeout(disarmDelete, 3000);
+                return;
+            }
+            disarmDelete();
+            const idx = ids.indexOf(activeProfile);
+            delete profiles[activeProfile];
+            const rest = Object.keys(profiles);
+            setAircraftProfile(rest[Math.max(0, Math.min(idx, rest.length - 1))]);
+        }
+
+        function syncControls() {
+            els.pitch.value = target.pitch;
+            els.roll.value = target.roll;
+            els.speed.value = target.speed;
+            els.alt.value = target.alt;
+            els.windDir.value = target.windDir;
+            els.windSpd.value = target.windSpd;
+            els.dtk.value = target.dtk;
+            els.xtk.value = target.xtk;
+            els.vs.value = target.vs;
+
+            els.valPitch.textContent = `${target.pitch >= 0 ? '+' : ''}${target.pitch.toFixed(1)}°`;
+            els.valRoll.textContent = `${target.roll >= 0 ? '+' : ''}${target.roll.toFixed(1)}°`;
+            els.valSpeed.textContent = Math.round(target.speed);
+            els.valAlt.textContent = Math.round(target.alt);
+            els.valHdg.textContent = `${String(Math.round(((target.hdg % 360) + 360) % 360)).padStart(3, '0')}°`;
+            els.valWindDir.textContent = `${String(Math.round(target.windDir)).padStart(3, '0')}°`;
+            els.valWindSpd.textContent = Math.round(target.windSpd);
+            els.valDtk.textContent = `${String(Math.round(target.dtk)).padStart(3, '0')}°`;
+            els.valXtk.textContent = `${target.xtk >= 0 ? '+' : ''}${target.xtk.toFixed(1)}`;
+            els.valVs.textContent = `${target.vs >= 0 ? '+' : ''}${Math.round(target.vs)}`;
+        }
+
+        // Axes de l'avion exprimés dans le repère du téléphone
+        // (x = droite de l'écran, y = haut de l'écran, z = sortant de l'écran, vers le pilote)
+        // f = avant, r = aile droite, u = dessus de l'avion
+        const MOUNTS = {
+            portrait:  { f: [0, 0, -1], r: [1, 0, 0],  u: [0, 1, 0] },
+            landLeft:  { f: [0, 0, -1], r: [0, -1, 0], u: [1, 0, 0] },
+            landRight: { f: [0, 0, -1], r: [0, 1, 0],  u: [-1, 0, 0] },
+            flat:      { f: [0, 1, 0],  r: [1, 0, 0],  u: [0, 0, 1] }
+        };
+        if (!MOUNTS[mountKey]) mountKey = 'portrait';
+
+        const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        const wrap180 = (a) => ((a + 540) % 360) - 180;
+
+// ---------- Détection des capteurs ----------
+        // Depuis une page web on ne voit que ce que le navigateur expose :
+        // « non détecté » = absent, ou bloqué par le navigateur.
+        const sensorInfo = { acc: null, gyro: null, mag: null };
+        const probe = { start: 0, timer: null, gotAcc: false, gotGyro: false, gotMag: false };
+        let orientationSeen = false;
+        const lastAcc = [0, 0, 0];
+        let haveAcc = false;
+
+        const sensEls = {
+            acc: document.getElementById('sens-acc'),
+            gyro: document.getElementById('sens-gyro'),
+            mag: document.getElementById('sens-mag'),
+            note: document.getElementById('sens-note'),
+            badge: document.getElementById('status-sensors')
+        };
+
+        function paintBadge(el, label, v) {
+            const base = 'px-2 py-0.5 rounded border ';
+            if (v === null) {
+                el.className = base + 'bg-slate-800 border-slate-700 text-slate-400';
+                el.textContent = label + ' ?';
+            } else if (v) {
+                el.className = base + 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300';
+                el.textContent = label + ' ✓';
+            } else {
+                el.className = base + 'bg-rose-500/15 border-rose-500/50 text-rose-300';
+                el.textContent = label + ' ✗ non détecté';
+            }
+        }
+
+        function renderSensorInfo() {
+            paintBadge(sensEls.acc, 'ACCÉLÉROMÈTRE', sensorInfo.acc);
+            paintBadge(sensEls.gyro, 'GYROSCOPE', sensorInfo.gyro);
+            paintBadge(sensEls.mag, 'MAGNÉTOMÈTRE', sensorInfo.mag);
+
+            const notes = [];
+            if (sensorInfo.acc === false) {
+                notes.push('Aucun capteur de mouvement détecté (ou accès bloqué par le navigateur) : l’horizon ne peut pas suivre le téléphone.');
+            } else if (sensorInfo.gyro === false) {
+                notes.push('Gyroscope non détecté : l’horizon repose sur l’accéléromètre seul (filtré). Il sera plus lent et sensible aux vibrations et aux accélérations.');
+            }
+            if (sensorInfo.mag === false) {
+                notes.push('Magnétomètre non détecté : pas de cap magnétique, le cap vient du virage (roulis) et du curseur CAP.');
+            }
+            if (sensorInfo.acc === null && !notes.length) {
+                notes.push(sensorActive ? 'Détection en cours…' : 'Activez « Capteurs » pour lancer la détection (environ 2 s).');
+            }
+            sensEls.note.textContent = notes.join(' ');
+            sensEls.note.className = (sensorInfo.gyro === false || sensorInfo.acc === false || sensorInfo.mag === false)
+                ? 'text-amber-300' : 'text-slate-500';
+
+            // Badge d'en-tête, visible capteurs actifs
+            let txt = '';
+            if (sensorActive) {
+                if (sensorInfo.acc === false) txt = 'AUCUN CAPTEUR';
+                else if (sensorInfo.gyro === false) txt = 'ACC SEUL';
+            }
+            sensEls.badge.textContent = txt;
+            sensEls.badge.classList.toggle('hidden', !txt);
+        }
+
+        function markFound(key) {
+            probe['got' + key[0].toUpperCase() + key.slice(1)] = true;
+            if (sensorInfo[key] !== true) {
+                sensorInfo[key] = true;
+                renderSensorInfo();
+            }
+        }
+
+        function startProbe() {
+            probe.start = performance.now();
+            probe.gotAcc = probe.gotGyro = probe.gotMag = false;
+            orientationSeen = false;
+            haveAcc = false;
+            sensorInfo.acc = sensorInfo.gyro = sensorInfo.mag = null;
+            clearTimeout(probe.timer);
+            probe.timer = setTimeout(() => {
+                // Ce qui n'a pas été vu au bout de 2,5 s est déclaré non détecté
+                ['acc', 'gyro', 'mag'].forEach((k) => {
+                    if (sensorInfo[k] === null) sensorInfo[k] = false;
+                });
+                renderSensorInfo();
+            }, 2500);
+            renderSensorInfo();
+        }
+
+        function stopProbe() {
+            clearTimeout(probe.timer);
+            renderSensorInfo();
+        }
+
+        // Assiette exacte à partir de la verticale (vecteur « haut » dans le repère du téléphone),
+        // sans singularité à la verticale et indépendante du montage choisi.
+        function setAttitudeFromUp(up) {
+            const D = Math.PI / 180;
+            const m = MOUNTS[mountKey];
+            const dot = (v) => up[0] * v[0] + up[1] * v[1] + up[2] * v[2];
+            rawPitch = Math.asin(clampNum(dot(m.f), -1, 1)) / D;   // nez en haut = positif
+            rawRoll = Math.atan2(-dot(m.r), dot(m.u)) / D;         // inclinaison à droite = positif
+            target.pitch = clampNum(rawPitch - zeroPitch, -30, 30);
+            target.roll = clampNum(wrap180(rawRoll - zeroRoll), -60, 60);
+            syncControls();
+        }
+
+        // Voie principale : orientation fusionnée fournie par le navigateur
+        function handleOrientation(e) {
+            if (!sensorActive) return;
+            if (typeof e.webkitCompassHeading === 'number' || (e.absolute === true && typeof e.alpha === 'number')) {
+                markFound('mag');
+            }
+            if (typeof e.beta !== 'number' || typeof e.gamma !== 'number') return;
+            orientationSeen = true;
+            const D = Math.PI / 180;
+            const b = e.beta * D, g = e.gamma * D;
+            setAttitudeFromUp([-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)]);
+        }
+
+        // Orientation absolue (Android) : n'arrive que s'il y a un magnétomètre
+        function handleAbsOrientation(e) {
+            if (!sensorActive) return;
+            if (typeof e.alpha === 'number') markFound('mag');
+        }
+
+        // Mouvement : détecte accéléromètre et gyroscope, et sert de secours
+        // (accéléromètre seul, filtré) si le navigateur ne fournit aucune orientation.
+        function handleMotion(e) {
+            if (!sensorActive) return;
+            const a = e.accelerationIncludingGravity;
+            if (a && typeof a.x === 'number' && typeof a.y === 'number' && typeof a.z === 'number') {
+                markFound('acc');
+                if (!haveAcc) {
+                    lastAcc[0] = a.x; lastAcc[1] = a.y; lastAcc[2] = a.z;
+                    haveAcc = true;
+                } else {
+                    lastAcc[0] += (a.x - lastAcc[0]) * 0.12;
+                    lastAcc[1] += (a.y - lastAcc[1]) * 0.12;
+                    lastAcc[2] += (a.z - lastAcc[2]) * 0.12;
+                }
+            }
+            const r = e.rotationRate;
+            if (r && (typeof r.alpha === 'number' || typeof r.beta === 'number' || typeof r.gamma === 'number')) {
+                markFound('gyro');
+            }
+            if (!orientationSeen && haveAcc && performance.now() - probe.start > 1200) {
+                const n = Math.hypot(lastAcc[0], lastAcc[1], lastAcc[2]);
+                if (n > 3) setAttitudeFromUp([lastAcc[0] / n, lastAcc[1] / n, lastAcc[2] / n]);
+            }
+        }
+
+        async function toggleSensors() {
+            if (!sensorActive) {
+                try {
+                    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                        const res = await DeviceOrientationEvent.requestPermission();
+                        if (res !== 'granted') return;
+                    }
+                    window.addEventListener('deviceorientation', handleOrientation);
+                    window.addEventListener('deviceorientationabsolute', handleAbsOrientation);
+                    window.addEventListener('devicemotion', handleMotion);
+                    sensorActive = true;
+                    startProbe();
+                    els.btnSensors.textContent = 'Capteurs: ON';
+                    els.statusMode.textContent = 'CAPTEURS';
+                } catch (err) {
+                    els.statusMode.textContent = 'CAPTEUR BLOQUÉ';
+                }
+            } else {
+                sensorActive = false;
+                window.removeEventListener('deviceorientation', handleOrientation);
+                window.removeEventListener('deviceorientationabsolute', handleAbsOrientation);
+                window.removeEventListener('devicemotion', handleMotion);
+                stopProbe();
+                els.btnSensors.textContent = 'Capteurs: OFF';
+                els.statusMode.textContent = demoMode ? 'DÉMO' : 'MANUEL';
+            }
+        }
+
+        // Événements UI
+        els.tabAircraft.addEventListener('click', () => showTab(openTab === 'aircraft' ? null : 'aircraft'));
+        els.tabControls.addEventListener('click', () => showTab(openTab === 'controls' ? null : 'controls'));
+        els.btnAdd.addEventListener('click', addAircraft);
+        els.btnDelete.addEventListener('click', deleteAircraft);
+        els.btnUnitKmh.addEventListener('click', () => setUnit('KM/H'));
+        els.btnUnitKt.addEventListener('click', () => setUnit('KT'));
+        els.btnSensors.addEventListener('click', toggleSensors);
+        els.btnCalibrate.addEventListener('click', () => { zeroPitch = rawPitch; zeroRoll = rawRoll; });
+
+        const mountSelect = document.getElementById('cfg-mount');
+        mountSelect.value = mountKey;
+        mountSelect.addEventListener('change', () => {
+            mountKey = MOUNTS[mountSelect.value] ? mountSelect.value : 'portrait';
+            zeroPitch = 0;
+            zeroRoll = 0;
+            try { localStorage.setItem('kilo_bravo_mount', mountKey); } catch (e) {}
+        });
+        els.btnCenter.addEventListener('click', () => {
+            stopDemoIfActive();
+            target.pitch = 0;
+            target.roll = 0;
+            target.vs = 0;
+            syncControls();
+        });
+        els.btnDemo.addEventListener('click', () => {
+            demoMode = !demoMode;
+            els.btnDemo.textContent = demoMode ? 'Démo: ON' : 'Démo: OFF';
+            els.statusMode.textContent = demoMode ? 'DÉMO' : (sensorActive ? 'CAPTEURS' : 'MANUEL');
+        });
+
+        els.cfgName.addEventListener('input', () => {
+            profiles[activeProfile].name = els.cfgName.value.slice(0, 20);
+            renderFleet();
+            saveProfiles();
+        });
+
+        ['cfgVs0', 'cfgVs1', 'cfgVfe', 'cfgVno', 'cfgVne'].forEach((k) => {
+            els[k].addEventListener('input', () => {
+                const key = k.replace('cfg', '').toLowerCase();
+                profiles[activeProfile][key] = parseFloat(els[k].value) || 0;
+                applySpeedRange();
+                saveProfiles();
+            });
+        });
+
+        const sliderMap = [
+            ['pitch', 'pitch'], ['roll', 'roll'], ['speed', 'speed'], ['alt', 'alt'],
+            ['windDir', 'windDir'], ['windSpd', 'windSpd'],
+            ['dtk', 'dtk'], ['xtk', 'xtk'], ['vs', 'vs']
+        ];
+        sliderMap.forEach(([elKey, stateKey]) => {
+            els[elKey].addEventListener('input', (e) => {
+                stopDemoIfActive();
+                target[stateKey] = parseFloat(e.target.value);
+                syncControls();
+            });
+        });
+
+        // ---------- Réglage de cap logarithmique (type manche, rappel au centre) ----------
+        // Le curseur ne fixe pas un cap : il fixe une vitesse de rotation, exponentielle
+        // avec la déflexion. Près du centre, les variations sont très fines ; vers les
+        // extrémités, le cap tourne vite. Relâché, le curseur revient au centre.
+        const HDG_RATE_MAX = 45;   // °/s à fond de course
+        const HDG_LOG_K = 4.5;     // raideur de la courbe
+        let hdgStick = 0;          // -100 .. +100
+        const valHdgRate = document.getElementById('val-hdg-rate');
+
+        function hdgStickRate(v) {
+            const x = Math.min(1, Math.abs(v) / 100);
+            const r = HDG_RATE_MAX * (Math.exp(HDG_LOG_K * x) - 1) / (Math.exp(HDG_LOG_K) - 1);
+            return v < 0 ? -r : r;
+        }
+        function showHdgRate() {
+            valHdgRate.textContent = hdgStickRate(hdgStick).toFixed(1).replace('.', ',') + '°/s';
+        }
+        function releaseHdgStick() {
+            if (hdgStick === 0 && parseFloat(els.hdg.value) === 0) return;
+            hdgStick = 0;
+            els.hdg.value = 0;
+            showHdgRate();
+        }
+        els.hdg.addEventListener('input', () => {
+            stopDemoIfActive();
+            hdgStick = parseFloat(els.hdg.value) || 0;
+            showHdgRate();
+        });
+        ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'mouseup', 'keyup', 'blur', 'change']
+            .forEach((ev) => els.hdg.addEventListener(ev, releaseHdgStick));
+        window.addEventListener('pointerup', releaseHdgStick);
+
+        function lerpAngle(current, targetAng, factor) {
+            const diff = ((targetAng - current + 540) % 360) - 180;
+            return (current + diff * factor + 360) % 360;
+        }
+
+        // Horizon artificiel + échelle de tangage
+        // Position de la caméra dans le monde (mètres) : x = est, z = nord
+        // Origine (0, 0, 0) = milieu de la piste 09/27, au niveau du sol.
+        // x = est (m), z = nord (m), y = altitude (ft affichés, mètres pour le calcul 3D).
+        // Départ : final piste 27, à 4,3 km du centre de la piste (4 km du seuil), dans l'axe.
+        const START_FINAL_27 = { x: 4300, z: 0, hdg: 270, alt: 1500 };
+        const START_FINAL_09 = { x: -4300, z: 0, hdg: 90, alt: 1500 };
+        const ground = { x: START_FINAL_27.x, z: START_FINAL_27.z };
+        const GRID_CELL = 80;      // taille d'une maille (m)
+        const GRID_FAR = 3200;     // portée visible (m)
+
+        function updateGround(dt) {
+            const p = profiles[activeProfile];
+            const toMs = p.unit === 'KT' ? 0.514444 : 1 / 3.6;
+            const hdg = state.hdg * Math.PI / 180;
+            const air = state.speed * toMs;
+            // Le vent est exprimé « d'où il vient » : on le renverse pour la dérive
+            const wd = (state.windDir + 180) * Math.PI / 180;
+            const wind = state.windSpd * toMs;
+            ground.x += (Math.sin(hdg) * air + Math.sin(wd) * wind) * dt;
+            ground.z += (Math.cos(hdg) * air + Math.cos(wd) * wind) * dt;
+        }
+
+// Hauteur réelle de la caméra au-dessus du sol (m), œil à 1,5 m minimum
+        function camHeight() {
+            return Math.max(1.5, state.alt * 0.3048);
+        }
+
+        // Quadrillage de sol en perspective, avec niveaux de détail : les mailles
+        // doublent de taille quand l'altitude double (fondu continu entre deux niveaux).
+        function drawGroundGrid(pitchY, pxPerDeg) {
+            const f = pxPerDeg * 57.2958;                         // focale en pixels
+            const H = camHeight();
+            const far = Math.min(24000, Math.max(3200, H * 9));   // portée du quadrillage
+            const hdg = state.hdg * Math.PI / 180;
+            const sh = Math.sin(hdg), ch = Math.cos(hdg);
+            const zNear = Math.max(2, H * 0.3);
+
+            const L = Math.log2(Math.max(H, 100) / 100);
+            const n = Math.floor(L), frac = L - n;
+            const fine = 100 * Math.pow(2, n);
+
+            const toCam = (wx, wz) => {
+                const dx = wx - ground.x, dz = wz - ground.z;
+                return [dx * ch - dz * sh, dx * sh + dz * ch];
+            };
+
+            const drawLine = (ax, az, bx, bz, major, level) => {
+                let [x1, z1] = toCam(ax, az);
+                let [x2, z2] = toCam(bx, bz);
+                if (z1 < zNear && z2 < zNear) return;
+                if (z1 < zNear) { const t = (zNear - z1) / (z2 - z1); x1 += (x2 - x1) * t; z1 = zNear; }
+                if (z2 < zNear) { const t = (zNear - z2) / (z1 - z2); x2 += (x1 - x2) * t; z2 = zNear; }
+                const zMin = Math.min(z1, z2);
+                if (zMin > far) return;
+                const fade = Math.max(0, 1 - zMin / far);
+                ctx.strokeStyle = `rgba(255,255,255,${((major ? 0.34 : 0.2) * fade + 0.02) * level})`;
+                ctx.lineWidth = major ? 1.4 : 1;
+                ctx.beginPath();
+                ctx.moveTo(f * x1 / z1, pitchY + f * H / z1);
+                ctx.lineTo(f * x2 / z2, pitchY + f * H / z2);
+                ctx.stroke();
+            };
+
+            const drawLevel = (cell, level) => {
+                if (level <= 0.01) return;
+                const span = Math.ceil(far / cell) + 1;
+                const cx0 = Math.floor(ground.x / cell);
+                const cz0 = Math.floor(ground.z / cell);
+                for (let i = -span; i <= span; i++) {
+                    const k = cx0 + i, wx = k * cell;
+                    drawLine(wx, ground.z - far, wx, ground.z + far, k % 5 === 0, level);
+                }
+                for (let i = -span; i <= span; i++) {
+                    const k = cz0 + i, wz = k * cell;
+                    drawLine(ground.x - far, wz, ground.x + far, wz, k % 5 === 0, level);
+                }
+            };
+
+            ctx.save();
+            drawLevel(fine, 1 - frac);
+            drawLevel(fine * 2, frac);
+            ctx.restore();
+        }
+
+        // ---------- Piste 09/27 : 600 m x 30 m, centrée sur l'origine ----------
+        // Axe est-ouest : x de -300 (seuil 09) à +300 (seuil 27), z de -15 à +15.
+        const RWY_HALF_L = 300, RWY_HALF_W = 15;
+        const RC = { asphalt: [62, 67, 75], paint: [234, 234, 228] };
+        const rwyPolys = [];   // { pts: [[x, z], ...], paint: bool }
+
+        (function buildRunway() {
+            const rect = (x0, x1, z0, z1, paint) =>
+                rwyPolys.push({ pts: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], paint });
+
+            rect(-RWY_HALF_L, RWY_HALF_L, -RWY_HALF_W, RWY_HALF_W, false);
+
+            // Lignes de rive
+            rect(-RWY_HALF_L + 3, RWY_HALF_L - 3, -RWY_HALF_W + 0.9, -RWY_HALF_W + 1.4, true);
+            rect(-RWY_HALF_L + 3, RWY_HALF_L - 3, RWY_HALF_W - 1.4, RWY_HALF_W - 0.9, true);
+
+            // Axe : tirets de 30 m tous les 50 m
+            for (let x = -270; x < 270; x += 50) rect(x, x + 30, -0.45, 0.45, true);
+
+            // Barres de seuil (8 par côté)
+            for (let i = 0; i < 8; i++) {
+                const z0 = -12.6 + i * 3.4;
+                rect(-RWY_HALF_L + 6, -RWY_HALF_L + 21, z0, z0 + 1.8, true);
+                rect(RWY_HALF_L - 21, RWY_HALF_L - 6, z0, z0 + 1.8, true);
+            }
+
+            // Marques du point cible, au milieu de la piste
+            rect(-15, 15, -10.8, -6.8, true);
+            rect(-15, 15, 6.8, 10.8, true);
+
+            // Numéros 7 segments : 27 (seuil est) et 09 (seuil ouest)
+            const DW = 4.5, DH = 9, T = 1.1;
+            const segRect = (seg) => {
+                switch (seg) {
+                    case 'a': return [0, DW, DH - T, DH];
+                    case 'd': return [0, DW, 0, T];
+                    case 'g': return [0, DW, DH / 2 - T / 2, DH / 2 + T / 2];
+                    case 'f': return [0, T, DH / 2, DH];
+                    case 'e': return [0, T, 0, DH / 2];
+                    case 'b': return [DW - T, DW, DH / 2, DH];
+                    default:  return [DW - T, DW, 0, DH / 2];   // c
+                }
+            };
+            const DIGITS = { '0': 'abcdef', '2': 'abdeg', '7': 'abc', '9': 'abcdfg' };
+            const addDigit = (ch, toWorld) => {
+                DIGITS[ch].split('').forEach((seg) => {
+                    const [u0, u1, v0, v1] = segRect(seg);
+                    rwyPolys.push({ pts: [toWorld(u0, v0), toWorld(u1, v0), toWorld(u1, v1), toWorld(u0, v1)], paint: true });
+                });
+            };
+            // Vu de l'approche : « haut » du chiffre vers l'intérieur de la piste
+            const east = (u, v) => [RWY_HALF_L - 36 - v, u];     // piste 27 : on vole vers l'ouest, droite = nord
+            addDigit('2', (u, v) => east(u - 6, v));
+            addDigit('7', (u, v) => east(u + 1.5, v));
+            const west = (u, v) => [-RWY_HALF_L + 36 + v, -u];   // piste 09 : on vole vers l'est, droite = sud
+            addDigit('0', (u, v) => west(u - 6, v));
+            addDigit('9', (u, v) => west(u + 1.5, v));
+        })();
+
+        // Remplit un polygone posé sur le sol (coordonnées caméra), avec découpe au plan proche
+        function fillGroundPoly(camPts, fillStyle, f, H, pitchY, zNear) {
+            const out = [];
+            for (let i = 0; i < camPts.length; i++) {
+                const a = camPts[i], b = camPts[(i + 1) % camPts.length];
+                const ain = a[1] >= zNear, bin = b[1] >= zNear;
+                if (ain) out.push(a);
+                if (ain !== bin) {
+                    const t = (zNear - a[1]) / (b[1] - a[1]);
+                    out.push([a[0] + (b[0] - a[0]) * t, zNear]);
+                }
+            }
+            if (out.length < 3) return;
+            ctx.fillStyle = fillStyle;
+            ctx.beginPath();
+            for (let i = 0; i < out.length; i++) {
+                const sx = f * out[i][0] / out[i][1];
+                const sy = pitchY + f * H / out[i][1];
+                if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+            }
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function drawRunway(pitchY, pxPerDeg) {
+            const f = pxPerDeg * 57.2958;
+            const H = camHeight();
+            const hdg = state.hdg * Math.PI / 180;
+            const sh = Math.sin(hdg), ch = Math.cos(hdg);
+            const zNear = Math.max(2, H * 0.3);
+            const dist = Math.hypot(ground.x, ground.z);
+            const t = Math.min(0.7, dist / 16000);             // brume légère avec la distance
+            const asphalt = hazeCol(RC.asphalt, t);
+            const paint = hazeCol(RC.paint, t);
+
+            ctx.save();
+            for (const poly of rwyPolys) {
+                const cam = poly.pts.map(([wx, wz]) => {
+                    const dx = wx - ground.x, dz = wz - ground.z;
+                    return [dx * ch - dz * sh, dx * sh + dz * ch];
+                });
+                fillGroundPoly(cam, poly.paint ? paint : asphalt, f, H, pitchY, zNear);
+            }
+            ctx.restore();
+        }
+
+        // ---------- Villages à l'horizon (clocher, maisons, arbres) ----------
+        // Les villages sont fixes dans le monde : ils grossissent quand on s'approche,
+        // glissent sur le côté quand on tourne, et se perdent dans la brume au loin.
+        const VILLAGE_CELL = 3200;    // un village possible par maille de 3,2 km
+        const VILLAGE_RANGE = 3800;   // distance de visibilité (m)
+        const VK = 2.2;               // exagération de taille pour qu'ils restent lisibles
+        const villageCache = new Map();
+                const HOME_VILLAGE = { x: 1300, z: 1100 };   // village du terrain, au nord-est de la piste
+
+        const VC = {
+            walls: [[232, 220, 194], [217, 201, 168], [239, 230, 210]],
+            roofA: [181, 82, 59],
+            roofB: [156, 68, 48],
+            tower: [230, 220, 198],
+            spire: [75, 85, 99],
+            dark: [40, 36, 34],
+            tree: [61, 90, 42],
+            haze: [150, 185, 215]
+        };
+        const hazeCol = (rgb, t) => 'rgb(' +
+            Math.round(rgb[0] + (VC.haze[0] - rgb[0]) * t) + ',' +
+            Math.round(rgb[1] + (VC.haze[1] - rgb[1]) * t) + ',' +
+            Math.round(rgb[2] + (VC.haze[2] - rgb[2]) * t) + ')';
+
+        function seededRng(seed) {
+            let a = seed >>> 0;
+            return function () {
+                a = (a + 0x6D2B79F5) | 0;
+                let t = Math.imul(a ^ (a >>> 15), 1 | a);
+                t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+        }
+
+        function villageBuildings(seed) {
+            const r = seededRng(seed);
+            const list = [{ t: 'church', ox: 0, oz: 0, w: 16, wh: 9 }];
+            const nHouses = 8 + Math.floor(r() * 5);
+            for (let k = 0; k < nHouses; k++) {
+                const ang = r() * Math.PI * 2, rad = 26 + r() * 110;
+                list.push({ t: 'house', ox: Math.cos(ang) * rad, oz: Math.sin(ang) * rad,
+                            w: 12 + r() * 10, wh: 6 + r() * 3, tone: r() });
+            }
+            for (let k = 0; k < 6; k++) {
+                const ang = r() * Math.PI * 2, rad = 20 + r() * 150;
+                list.push({ t: 'tree', ox: Math.cos(ang) * rad, oz: Math.sin(ang) * rad, rr: 3 + r() * 2.5 });
+            }
+            return list;
+        }
+
+        function drawVillages(pitchY, pxPerDeg) {
+            const f = pxPerDeg * 57.2958;
+            const H = camHeight();
+            const range = Math.min(20000, Math.max(VILLAGE_RANGE, H * 7));   // portée adaptée à l'altitude
+            const hdg = state.hdg * Math.PI / 180;
+            const sh = Math.sin(hdg), ch = Math.cos(hdg);
+            const items = [];
+
+            const addVillage = (vx, vz, key, seed) => {
+                if (Math.hypot(vx - ground.x, vz - ground.z) > range + 400) return;
+                let list = villageCache.get(key);
+                if (!list) { list = villageBuildings(seed); villageCache.set(key, list); }
+                for (const b of list) {
+                    const dx = vx + b.ox - ground.x, dz = vz + b.oz - ground.z;
+                    const xc = dx * ch - dz * sh, zc = dx * sh + dz * ch;
+                    if (zc < 120 || zc > range) continue;
+                    items.push({ b, xc, zc });
+                }
+            };
+
+            addVillage(HOME_VILLAGE.x, HOME_VILLAGE.z, 'home', 7);
+            const ci = Math.floor(ground.x / VILLAGE_CELL), cj = Math.floor(ground.z / VILLAGE_CELL);
+            const nc = Math.ceil(range / VILLAGE_CELL) + 1;
+            for (let i = ci - nc; i <= ci + nc; i++) {
+                for (let j = cj - nc; j <= cj + nc; j++) {
+                    const seed = (Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) >>> 0;
+                    const r = seededRng(seed);
+                    if (r() > 0.8) continue;
+                    const vx = (i + 0.2 + 0.6 * r()) * VILLAGE_CELL;
+                    const vz = (j + 0.2 + 0.6 * r()) * VILLAGE_CELL;
+                    if (Math.hypot(vx, vz) < 900) continue;      // pas de village sur la piste
+                    addVillage(vx, vz, 'v' + i + ',' + j, seed ^ 0x9e3779b9);
+                }
+            }
+            if (!items.length) return;
+            items.sort((a, b) => b.zc - a.zc);   // du plus loin au plus proche
+
+            ctx.save();
+            for (const it of items) {
+                const b = it.b, zc = it.zc;
+                const s = f / zc * VK;                    // pixels par mètre (exagéré)
+                const sx = f * it.xc / zc;
+                const by = pitchY + f * H / zc;           // pied du bâtiment, sur le sol
+                if (Math.abs(sx) > width * 1.3) continue;
+                const t = Math.min(0.7, zc / range * 0.85);
+                ctx.globalAlpha = Math.max(0, Math.min(1, (range - zc) / Math.max(600, range * 0.15)));
+
+                if (b.t === 'tree') {
+                    const rr = b.rr * s;
+                    ctx.fillStyle = hazeCol(VC.tree, t);
+                    ctx.beginPath();
+                    ctx.arc(sx, by - rr * 0.9, rr, 0, Math.PI * 2);
+                    ctx.fill();
+                    continue;
+                }
+
+                const w = b.w * s, wh = b.wh * s;
+                const roofH = Math.max(1, w * 0.42);
+                const wallRgb = b.t === 'church' ? VC.walls[2]
+                    : VC.walls[b.tone < 0.33 ? 0 : (b.tone < 0.66 ? 1 : 2)];
+                const roofRgb = b.t === 'church' ? VC.roofB : (b.tone < 0.5 ? VC.roofA : VC.roofB);
+
+                // Murs
+                ctx.fillStyle = hazeCol(wallRgb, t);
+                ctx.fillRect(sx - w / 2, by - wh, w, wh);
+                // Toit
+                ctx.fillStyle = hazeCol(roofRgb, t);
+                ctx.beginPath();
+                ctx.moveTo(sx - w / 2 - s, by - wh);
+                ctx.lineTo(sx + w / 2 + s, by - wh);
+                ctx.lineTo(sx, by - wh - roofH);
+                ctx.closePath();
+                ctx.fill();
+
+                if (b.t === 'church') {
+                    // Clocher à gauche de la nef
+                    const tw = 7 * s, th = 28 * s, tx = sx - 11 * s;
+                    ctx.fillStyle = hazeCol(VC.tower, t);
+                    ctx.fillRect(tx - tw / 2, by - th, tw, th);
+                    // Ouverture du beffroi
+                    if (th > 26) {
+                        ctx.fillStyle = hazeCol(VC.dark, t);
+                        ctx.fillRect(tx - tw * 0.17, by - th + 3 * s, tw * 0.34, 4.5 * s);
+                    }
+                    // Flèche
+                    const spireH = 15 * s;
+                    ctx.fillStyle = hazeCol(VC.spire, t);
+                    ctx.beginPath();
+                    ctx.moveTo(tx - tw / 2 - 0.6 * s, by - th);
+                    ctx.lineTo(tx + tw / 2 + 0.6 * s, by - th);
+                    ctx.lineTo(tx, by - th - spireH);
+                    ctx.closePath();
+                    ctx.fill();
+                    // Croix
+                    if (spireH > 8) {
+                        ctx.strokeStyle = hazeCol(VC.dark, t);
+                        ctx.lineWidth = Math.max(1, s * 0.8);
+                        ctx.beginPath();
+                        ctx.moveTo(tx, by - th - spireH);
+                        ctx.lineTo(tx, by - th - spireH - 3.5 * s);
+                        ctx.moveTo(tx - 1.3 * s, by - th - spireH - 2.4 * s);
+                        ctx.lineTo(tx + 1.3 * s, by - th - spireH - 2.4 * s);
+                        ctx.stroke();
+                    }
+                }
+            }
+            ctx.restore();
+        }
+
+        function drawAttitudeAndTerrain(cx, cy, pxPerDeg) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(-state.roll * Math.PI / 180);
+
+            const pitchY = state.pitch * pxPerDeg;
+            const diag = Math.hypot(width, height) * 1.4;
+
+            // Ciel
+            const skyGrad = ctx.createLinearGradient(0, -diag, 0, pitchY);
+            skyGrad.addColorStop(0, '#0c4a9c');
+            skyGrad.addColorStop(1, '#4ba3f5');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(-diag, -diag + pitchY, diag * 2, diag);
+
+            // Sol synthétique
+            const gndGrad = ctx.createLinearGradient(0, pitchY, 0, diag);
+            gndGrad.addColorStop(0, '#6e6a32');
+            gndGrad.addColorStop(1, '#262010');
+            ctx.fillStyle = gndGrad;
+            ctx.fillRect(-diag, pitchY, diag * 2, diag);
+
+            // Quadrillage de sol en perspective, défilant avec la vitesse
+            drawGroundGrid(pitchY, pxPerDeg);
+            drawRunway(pitchY, pxPerDeg);
+
+            // Ligne d'horizon
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(-diag, pitchY);
+            ctx.lineTo(diag, pitchY);
+            ctx.stroke();
+
+            // Village à l'horizon (devant l'échelle de tangage)
+            drawVillages(pitchY, pxPerDeg);
+
+            // Échelle de tangage
+            ctx.font = '600 11px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (let deg = -25; deg <= 25; deg += 5) {
+                if (deg === 0) continue;
+                const y = pitchY - deg * pxPerDeg;
+                if (Math.abs(y) > height * 0.48) continue;
+                const major = deg % 10 === 0;
+                const halfW = major ? 44 : 22;
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+                ctx.lineWidth = major ? 1.8 : 1.2;
+                ctx.beginPath();
+                ctx.moveTo(-halfW, y);
+                ctx.lineTo(halfW, y);
+                ctx.stroke();
+                if (major) {
+                    const lbl = Math.abs(deg).toString();
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(lbl, -halfW - 14, y);
+                    ctx.fillText(lbl, halfW + 14, y);
+                }
+            }
+
+            ctx.restore();
+        }
+
+        // Arc de roulis en haut de l'horizon
+        function drawBankArc(cx, cy, r) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            const angles = [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60];
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, r, (-90 - 60) * Math.PI / 180, (-90 + 60) * Math.PI / 180);
+            ctx.stroke();
+
+            angles.forEach((ang) => {
+                ctx.save();
+                ctx.rotate(ang * Math.PI / 180);
+                if (ang === 0) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.moveTo(0, -r);
+                    ctx.lineTo(-7, -r - 11);
+                    ctx.lineTo(7, -r - 11);
+                    ctx.closePath();
+                    ctx.fill();
+                } else {
+                    const len = (Math.abs(ang) === 30 || Math.abs(ang) === 60) ? 12 : 7;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = (Math.abs(ang) === 30 || Math.abs(ang) === 60) ? 2.2 : 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -r);
+                    ctx.lineTo(0, -r - len);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            });
+
+            ctx.save();
+            ctx.rotate(-state.roll * Math.PI / 180);
+            ctx.fillStyle = '#fbbf24';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, -r + 2);
+            ctx.lineTo(-7, -r + 13);
+            ctx.lineTo(7, -r + 13);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+
+            ctx.restore();
+        }
+
+        // Repère pare-brise fixe
+        function drawFlightPathSymbol(cx, cy) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.strokeStyle = '#e879f9';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, 8, 0, Math.PI * 2);
+            ctx.moveTo(-18, 0); ctx.lineTo(-8, 0);
+            ctx.moveTo(8, 0); ctx.lineTo(18, 0);
+            ctx.moveTo(0, -16); ctx.lineTo(0, -8);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(-36, 12); ctx.lineTo(-14, 12); ctx.lineTo(-14, 20);
+            ctx.moveTo(36, 12); ctx.lineTo(14, 12); ctx.lineTo(14, 20);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // ---------- Échelle d'affichage ----------
+        // ui = 1 pour un écran de référence ~760 x 430 ; tout (largeurs, polices, graduations)
+        // des bandes vitesse / AOA / altitude / variomètre est multiplié par ui.
+        let ui = 1;
+        const uiPx = (v) => v * ui;
+        const uiFont = (weight, px, minPx = 9) =>
+            `${weight} ${Math.max(minPx, Math.round(px * ui * 2) / 2)}px "JetBrains Mono", monospace`;
+        const uiLine = (w) => Math.max(1, w * ui);
+
+        // Bandeau vitesse gauche avec arcs VS0/VS1/VFE/VNO/VNE
+        function drawSpeedTape(x, y, w, h) {
+            const p = profiles[activeProfile];
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x, y, w, h);
+            ctx.clip();
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+            ctx.fillRect(x, y, w, h);
+
+            const cy = y + h / 2;
+            const pxPerUnit = h / 110;
+            const spdToY = (s) => cy + (state.speed - s) * pxPerUnit;
+
+            // Bandes de couleur V-speeds
+            const barW = Math.max(4, Math.round(uiPx(6)));
+            const arcW = Math.max(2, Math.round(uiPx(3)));
+            ctx.fillStyle = '#22c55e'; // Vert (VS1 - VNO)
+            ctx.fillRect(x + w - barW, spdToY(p.vno), barW, Math.max(0, spdToY(p.vs1) - spdToY(p.vno)));
+            ctx.fillStyle = '#facc15'; // Jaune (VNO - VNE)
+            ctx.fillRect(x + w - barW, spdToY(p.vne), barW, Math.max(0, spdToY(p.vno) - spdToY(p.vne)));
+            ctx.fillStyle = '#ef4444'; // Rouge (> VNE)
+            ctx.fillRect(x + w - barW, y, barW, Math.max(0, spdToY(p.vne) - y));
+            ctx.fillStyle = '#ffffff'; // Arc blanc volets (VS0 - VFE)
+            ctx.fillRect(x + w - barW - arcW, spdToY(p.vfe), arcW, Math.max(0, spdToY(p.vs0) - spdToY(p.vfe)));
+
+            // Graduations
+            ctx.font = uiFont(700, 11);
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            const start = Math.floor((state.speed - 65) / 10) * 10;
+            const end = Math.ceil((state.speed + 65) / 10) * 10;
+            for (let sp = start; sp <= end; sp += 10) {
+                if (sp < 0) continue;
+                const ty = spdToY(sp);
+                const major = sp % 20 === 0;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = uiLine(major ? 1.8 : 1);
+                ctx.beginPath();
+                ctx.moveTo(x + w - uiPx(9), ty);
+                ctx.lineTo(x + w - uiPx(major ? 18 : 14), ty);
+                ctx.stroke();
+                if (major) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(String(sp), x + w - uiPx(22), ty);
+                }
+            }
+            ctx.restore();
+
+            // Boîte vitesse courante
+            const boxH = uiPx(32);
+            ctx.save();
+            ctx.fillStyle = '#090d16';
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = uiLine(2);
+            ctx.fillRect(x - 2, cy - boxH / 2, w - 4, boxH);
+            ctx.strokeRect(x - 2, cy - boxH / 2, w - 4, boxH);
+            ctx.fillStyle = '#22d3ee';
+            ctx.font = uiFont(800, 15, 11);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(Math.round(state.speed)), x + (w - 8) / 2, cy + 1);
+            ctx.restore();
+        }
+
+        // Indicateur AOA à segments
+        function drawAOABar(x, y, w, h) {
+            const p = profiles[activeProfile];
+            const ratio = Math.max(0, Math.min(1, (p.vne - state.speed) / Math.max(20, p.vne - p.vs0)));
+            const pct = Math.round(Math.min(100, Math.max(5, ratio * 75 + Math.max(0, state.pitch) * 1.4)));
+            ctx.save();
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x, y, w, h);
+
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = uiFont(700, 10);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('AOA', x + w / 2, y + uiPx(11));
+
+            const segments = 10;
+            const segGap = Math.max(2, uiPx(3));
+            const areaTop = y + uiPx(20);
+            const areaH = h - uiPx(42);
+            const segH = (areaH - (segments - 1) * segGap) / segments;
+            const activeCount = Math.round((pct / 100) * segments);
+            const padX = Math.max(3, uiPx(4));
+
+            for (let i = 0; i < segments; i++) {
+                const sy = areaTop + areaH - (i + 1) * segH - i * segGap;
+                const on = i < activeCount;
+                let col = '#22c55e';
+                if (i >= 8) col = '#ef4444';
+                else if (i >= 6) col = '#facc15';
+                ctx.fillStyle = on ? col : 'rgba(30,41,59,0.9)';
+                ctx.fillRect(x + padX, sy, w - padX * 2, segH);
+            }
+
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = uiFont(700, 10);
+            ctx.fillText(`${pct}%`, x + w / 2, y + h - uiPx(10));
+            ctx.restore();
+        }
+
+        // Bandeau altitude droite
+        function drawAltitudeTape(x, y, w, h) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x, y, w, h);
+            ctx.clip();
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+            ctx.fillRect(x, y, w, h);
+
+            const cy = y + h / 2;
+            const pxPerFt = h / 800;
+            ctx.font = uiFont(700, 11);
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+
+            const start = Math.floor((state.alt - 450) / 100) * 100;
+            const end = Math.ceil((state.alt + 450) / 100) * 100;
+            for (let a = start; a <= end; a += 50) {
+                if (a < 0) continue;
+                const ty = cy + (state.alt - a) * pxPerFt;
+                const major = a % 100 === 0;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = uiLine(major ? 1.8 : 1);
+                ctx.beginPath();
+                ctx.moveTo(x, ty);
+                ctx.lineTo(x + uiPx(major ? 10 : 6), ty);
+                ctx.stroke();
+                if (major) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(String(a), x + uiPx(14), ty);
+                }
+            }
+            ctx.restore();
+
+            const boxH = uiPx(32);
+            ctx.save();
+            ctx.fillStyle = '#090d16';
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = uiLine(2);
+            ctx.fillRect(x + 2, cy - boxH / 2, w - 2, boxH);
+            ctx.strokeRect(x + 2, cy - boxH / 2, w - 2, boxH);
+            ctx.fillStyle = '#22d3ee';
+            ctx.font = uiFont(800, 14, 11);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(Math.round(state.alt)), x + w / 2, cy + 1);
+            ctx.restore();
+        }
+
+        // Variomètre VSI gradué en caractères épais
+        function drawVSIBar(x, y, w, h) {
+            const cy = y + h / 2;
+            const maxVs = 1500;
+            ctx.save();
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x, y, w, h);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = uiFont(800, 10);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('VSI', x + w / 2, y + uiPx(11));
+
+            const areaH = h - uiPx(36);
+            const halfH = areaH / 2;
+            const gaugeW = Math.max(5, uiPx(8));
+            const gaugeX = x + Math.max(2, uiPx(3));
+
+            // Jauge verte active
+            const clampedVs = Math.max(-maxVs, Math.min(maxVs, state.vs));
+            const barH = (Math.abs(clampedVs) / maxVs) * halfH;
+            ctx.fillStyle = '#22c55e';
+            if (clampedVs >= 0) ctx.fillRect(gaugeX, cy - barH, gaugeW, barH);
+            else ctx.fillRect(gaugeX, cy, gaugeW, barH);
+
+            // Ligne zéro
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = uiLine(2);
+            ctx.beginPath();
+            ctx.moveTo(x, cy);
+            ctx.lineTo(x + w, cy);
+            ctx.stroke();
+
+            // Graduations 5 / 10 / 15 en caractères épais
+            ctx.font = uiFont(800, 12);
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            [500, 1000, 1500, -500, -1000, -1500].forEach((val) => {
+                const gy = cy - (val / maxVs) * halfH;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = uiLine(2);
+                ctx.beginPath();
+                ctx.moveTo(x, gy);
+                ctx.lineTo(x + uiPx(8), gy);
+                ctx.stroke();
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(String(Math.abs(val) / 100), x + w - Math.max(2, uiPx(3)), gy);
+            });
+            ctx.restore();
+        }
+
+        // Demi-rose HSI ancrée en bas (ne masque pas le repère pare-brise)
+        function drawHSI(cx, cy, r) {
+            ctx.save();
+            ctx.translate(cx, cy);
+
+            // Fond de la rose
+            ctx.fillStyle = 'rgba(10, 15, 28, 0.88)';
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Rotation de la couronne de cap
+            ctx.save();
+            ctx.rotate(-state.hdg * Math.PI / 180);
+            const cardinals = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            for (let deg = 0; deg < 360; deg += 5) {
+                ctx.save();
+                ctx.rotate(deg * Math.PI / 180);
+                const isMajor = deg % 10 === 0;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = isMajor ? 1.8 : 1;
+                ctx.beginPath();
+                ctx.moveTo(0, -r + 2);
+                ctx.lineTo(0, -r + (isMajor ? 10 : 6));
+                ctx.stroke();
+
+                if (deg % 30 === 0) {
+                    const txt = cardinals[deg] || String(deg / 10);
+                    ctx.fillStyle = cardinals[deg] ? '#22d3ee' : '#ffffff';
+                    ctx.font = '700 12px "JetBrains Mono", monospace';
+                    ctx.fillText(txt, 0, -r + 21);
+                }
+                ctx.restore();
+            }
+
+            // Aiguille verte style HSI / VOR avec barre CDI
+            ctx.save();
+            ctx.rotate(state.dtk * Math.PI / 180);
+            const cdiOffset = Math.max(-2.5, Math.min(2.5, state.xtk)) * (r * 0.14);
+
+            // Tête et queue vertes
+            ctx.strokeStyle = '#22c55e';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, -r + 14);
+            ctx.lineTo(0, -r * 0.42);
+            ctx.moveTo(0, r * 0.42);
+            ctx.lineTo(0, r - 14);
+            ctx.stroke();
+
+            // Flèche évidée
+            ctx.beginPath();
+            ctx.moveTo(0, -r + 12);
+            ctx.lineTo(-7, -r + 26);
+            ctx.lineTo(7, -r + 26);
+            ctx.closePath();
+            ctx.stroke();
+
+            // Barre CDI mobile
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(cdiOffset, -r * 0.38);
+            ctx.lineTo(cdiOffset, r * 0.38);
+            ctx.stroke();
+
+            // Points d'écart cyan
+            ctx.fillStyle = '#22d3ee';
+            [-2, -1, 1, 2].forEach((dot) => {
+                ctx.beginPath();
+                ctx.arc(dot * r * 0.14, 0, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.restore();
+
+            ctx.restore();
+
+            // Arc de tendance de virage 6 s (magenta)
+            const turnRate = state.roll * 0.18;
+            if (Math.abs(turnRate) > 0.4) {
+                ctx.strokeStyle = '#e879f9';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                const startA = -Math.PI / 2;
+                const endA = startA + (turnRate * 6) * Math.PI / 180;
+                ctx.arc(0, 0, r + 4, startA, endA, turnRate < 0);
+                ctx.stroke();
+            }
+
+            // Maquette avion centrale cyan
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(0, -32); ctx.lineTo(0, -14);
+            ctx.moveTo(-10, -24); ctx.lineTo(10, -24);
+            ctx.moveTo(-5, -16); ctx.lineTo(5, -16);
+            ctx.stroke();
+
+            // Boîtier de cap agrandi (police 30px)
+            const boxW = 86;
+            const boxH = 40;
+            ctx.fillStyle = '#090d16';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.fillRect(-boxW / 2, -r - boxH - 6, boxW, boxH);
+            ctx.strokeRect(-boxW / 2, -r - boxH - 6, boxW, boxH);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 30px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const hdgTxt = String(Math.round(((state.hdg % 360) + 360) % 360)).padStart(3, '0');
+            ctx.fillText(hdgTxt, 0, -r - boxH / 2 - 5);
+
+            // Triangle blanc pointeur de cap
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(0, -r);
+            ctx.lineTo(-7, -r - 8);
+            ctx.lineTo(7, -r - 8);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawWindBox() {
+            const p = profiles[activeProfile];
+            ctx.save();
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+            ctx.fillRect(10, height - 28, 175, 20);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '700 11px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`VENT ${String(Math.round(state.windDir)).padStart(3, '0')}° / ${Math.round(state.windSpd)} ${p.unit}`, 16, height - 18);
+            ctx.restore();
+        }
+
+        const posReadout = document.getElementById('pos-readout');
+        let lastPosTxt = 0;
+        const fmtSigned = (v) => (v >= 0 ? '+' : '−') + Math.abs(Math.round(v));
+
+        function placeAircraft(pos) {
+            ground.x = pos.x;
+            ground.z = pos.z;
+            target.hdg = state.hdg = pos.hdg;
+            target.dtk = pos.hdg;
+            target.alt = state.alt = pos.alt;
+            target.roll = state.roll = 0;
+            target.pitch = state.pitch = 0;
+            syncControls();
+        }
+        document.getElementById('btn-final27').addEventListener('click', () => { stopDemoIfActive(); placeAircraft(START_FINAL_27); });
+        document.getElementById('btn-final09').addEventListener('click', () => { stopDemoIfActive(); placeAircraft(START_FINAL_09); });
+
+        let lastTime = performance.now();
+        function renderLoop(now) {
+            const dt = Math.min((now - lastTime) / 1000, 0.1);
+            lastTime = now;
+
+            if (demoMode) {
+                demoTime += dt;
+                target.pitch = Math.sin(demoTime * 0.5) * 6;
+                target.roll = Math.sin(demoTime * 0.35) * 18;
+                target.vs = target.pitch * 90;
+                target.alt = Math.max(0, target.alt + (target.vs / 60) * dt);
+                syncControls();
+            }
+
+            // Réglage de cap logarithmique : le curseur impose une vitesse de rotation
+            if (hdgStick !== 0) {
+                target.hdg = (((target.hdg + hdgStickRate(hdgStick) * dt) % 360) + 360) % 360;
+                syncControls();
+            }
+
+            // Virage coordonné : le cap suit l'inclinaison (roulis droit = cap qui augmente)
+            // taux (rad/s) = g * tan(roulis) / vitesse vraie
+            if (Math.abs(state.roll) > 0.3) {
+                const unitToMs = profiles[activeProfile].unit === 'KT' ? 0.514444 : 1 / 3.6;
+                const tas = Math.max(15, state.speed * unitToMs);
+                const bank = Math.max(-60, Math.min(60, state.roll)) * Math.PI / 180;
+                const turnDegPerSec = (9.81 * Math.tan(bank) / tas) * 180 / Math.PI;
+                target.hdg = (((target.hdg + turnDegPerSec * dt) % 360) + 360) % 360;
+                state.hdg = (((state.hdg + turnDegPerSec * dt) % 360) + 360) % 360;
+                syncControls();
+            }
+
+            const s = Math.min(1, dt * 8);
+            updateGround(dt);
+            if (now - lastPosTxt > 250) {
+                lastPosTxt = now;
+                posReadout.textContent = `X ${fmtSigned(ground.x)} m · Z ${fmtSigned(ground.z)} m · Y ${Math.round(state.alt)} ft`;
+            }
+            state.pitch += (target.pitch - state.pitch) * s;
+            state.roll += (target.roll - state.roll) * s;
+            state.speed += (target.speed - state.speed) * s;
+            state.alt += (target.alt - state.alt) * s;
+            state.hdg = lerpAngle(state.hdg, target.hdg, s);
+            state.vs += (target.vs - state.vs) * s;
+            state.windDir = lerpAngle(state.windDir, target.windDir, s);
+            state.windSpd += (target.windSpd - state.windSpd) * s;
+            state.dtk = lerpAngle(state.dtk, target.dtk, s);
+            state.xtk += (target.xtk - state.xtk) * s;
+
+            ctx.clearRect(0, 0, width, height);
+
+            const cx = width / 2;
+            const cy = height * 0.48;
+            const pxPerDeg = Math.min(width, height) / 48;
+
+            drawAttitudeAndTerrain(cx, cy, pxPerDeg);
+            drawBankArc(cx, cy, Math.min(width, height) * 0.36);
+            drawFlightPathSymbol(cx, cy);
+
+            // Échelle proportionnelle à la taille de l'écran (référence ~760 x 430)
+            ui = Math.max(0.7, Math.min(2, Math.min(width / 760, height / 430)));
+            const margin = Math.round(12 * ui);
+            const gap = Math.round(6 * ui);
+            const tapeW = Math.round(74 * ui);
+            const sideW = Math.round(36 * ui);
+            const tapeH = height * 0.68;
+            const tapeY = height * 0.12;
+            const sideY = tapeY + 12 * ui;
+            const sideH = tapeH - 24 * ui;
+            drawSpeedTape(margin, tapeY, tapeW, tapeH);
+            drawAOABar(margin + tapeW + gap, sideY, sideW, sideH);
+
+            const altX = width - margin - sideW - gap - tapeW;
+            drawAltitudeTape(altX, tapeY, tapeW, tapeH);
+            drawVSIBar(width - margin - sideW, sideY, sideW, sideH);
+
+            const hsiR = Math.min(width, height) * 0.24;
+            drawHSI(cx, height + hsiR * 0.08, hsiR);
+            drawWindBox();
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        window.onload = function () {
+            resizeCanvas();
+            showTab(null);
+            setAircraftProfile(activeProfile);
+            requestAnimationFrame(renderLoop);
+        };
+    </script>
+</body>
+</html>
